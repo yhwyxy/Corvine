@@ -112,6 +112,21 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON public_tag_index(tag_slug)`,
       `CREATE INDEX IF NOT EXISTS public_tag_index_content_id_idx
         ON public_tag_index(content_id)`,
+      `CREATE TABLE IF NOT EXISTS knowledge_nodes (
+        id TEXT PRIMARY KEY,
+        parent_id TEXT,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        content_id TEXT REFERENCES content_items(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS knowledge_nodes_parent_sort_idx
+        ON knowledge_nodes(parent_id, sort_order, title)`,
+      `CREATE INDEX IF NOT EXISTS knowledge_nodes_content_id_idx
+        ON knowledge_nodes(content_id)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

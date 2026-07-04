@@ -76,6 +76,18 @@ export const publicTagIndex = sqliteTable('public_tag_index', {
   publishedAt: text('published_at'),
 });
 
+export const knowledgeNodes = sqliteTable('knowledge_nodes', {
+  id: text('id').primaryKey(),
+  parentId: text('parent_id'),
+  type: text('type').notNull(),
+  title: text('title').notNull(),
+  slug: text('slug').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  contentId: text('content_id').references(() => contentItems.id),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
