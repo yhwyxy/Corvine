@@ -7,6 +7,7 @@ import {
 } from '../db/client.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import * as schema from '../db/schema.ts';
+import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
 import { createContentShareService } from './share-service.ts';
 
@@ -174,6 +175,7 @@ test('share service lists shares for one content item in stable reverse id order
       },
     ],
   );
+
 });
 
 test('share service records cache invalidation events when shares are created and revoked', async () => {
@@ -225,6 +227,42 @@ test('share service records cache invalidation events when shares are created an
         payload: {
           operation: 'revoke',
           contentId,
+        },
+      },
+    ],
+  );
+
+  const jobs = await createJobQueue(fixture.database).listJobs({ type: 'cache_purge' });
+
+  assert.deepEqual(
+    jobs
+      .filter((job) =>
+        [createEvent?.id, revokeEvent?.id].includes(
+          job.payload.cacheInvalidationEventId as string,
+        ),
+      )
+      .map(({ type, status, dedupeKey, payload }) => ({
+        type,
+        status,
+        dedupeKey,
+        payload,
+      })),
+    [
+      {
+        type: 'cache_purge',
+        status: 'pending',
+        dedupeKey: `cache-purge:path:/p/${share.shareCode}/`,
+        payload: {
+          cacheInvalidationEventId: createEvent?.id,
+          eventType: 'share_update',
+          contentId,
+          shareCode: share.shareCode,
+          path: `/p/${share.shareCode}/`,
+          cacheTags: [`share:${share.shareCode}`, `content:${contentId}`],
+          eventPayload: {
+            operation: 'create',
+            contentId,
+          },
         },
       },
     ],

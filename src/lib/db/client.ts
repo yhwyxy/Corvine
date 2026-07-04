@@ -115,6 +115,31 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON cache_invalidation_events(status, created_at, id)`,
       `CREATE INDEX IF NOT EXISTS cache_invalidation_events_content_id_idx
         ON cache_invalidation_events(content_id)`,
+      `CREATE TABLE IF NOT EXISTS jobs (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority INTEGER NOT NULL DEFAULT 0,
+        dedupe_key TEXT,
+        payload_json TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        run_at TEXT NOT NULL,
+        lease_owner TEXT,
+        lease_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        failed_at TEXT,
+        last_error TEXT
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS jobs_active_dedupe_key_idx
+        ON jobs(dedupe_key)
+        WHERE dedupe_key IS NOT NULL AND status IN ('pending', 'leased')`,
+      `CREATE INDEX IF NOT EXISTS jobs_status_run_priority_idx
+        ON jobs(status, run_at, priority, created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS jobs_lease_expires_idx
+        ON jobs(status, lease_expires_at)`,
       `CREATE TABLE IF NOT EXISTS public_tag_index (
         id TEXT PRIMARY KEY,
         tag_slug TEXT NOT NULL,

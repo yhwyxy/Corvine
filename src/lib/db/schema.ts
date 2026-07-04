@@ -77,6 +77,25 @@ export const cacheInvalidationEvents = sqliteTable('cache_invalidation_events', 
   error: text('error'),
 });
 
+export const jobs = sqliteTable('jobs', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  status: text('status').notNull(),
+  priority: integer('priority').notNull().default(0),
+  dedupeKey: text('dedupe_key'),
+  payloadJson: text('payload_json').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  runAt: text('run_at').notNull(),
+  leaseOwner: text('lease_owner'),
+  leaseExpiresAt: text('lease_expires_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  completedAt: text('completed_at'),
+  failedAt: text('failed_at'),
+  lastError: text('last_error'),
+});
+
 export const publicTagIndex = sqliteTable('public_tag_index', {
   id: text('id').primaryKey(),
   tagSlug: text('tag_slug').notNull(),
