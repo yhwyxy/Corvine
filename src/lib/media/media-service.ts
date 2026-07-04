@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import type { ContentBlock } from '../content/types.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createSha256Digest, createSourceObjectKey } from './object-key.ts';
@@ -17,6 +18,12 @@ import {
 export interface MediaServiceOptions {
   now?: () => Date;
   createId?: (prefix: string) => string;
+}
+
+export interface MediaVariantRef {
+  assetId: string;
+  variantKey: string;
+  publicPath: string;
 }
 
 export function createMediaService(
@@ -53,6 +60,7 @@ export function createMediaService(
         where: and(
           eq(schema.mediaVariants.assetId, assetId),
           eq(schema.mediaVariants.variantKey, variantKey),
+          eq(schema.mediaVariants.isPublic, true),
         ),
       });
 
@@ -63,7 +71,12 @@ export function createMediaService(
       const rows = await database.db
         .select()
         .from(schema.mediaVariants)
-        .where(eq(schema.mediaVariants.assetId, assetId))
+        .where(
+          and(
+            eq(schema.mediaVariants.assetId, assetId),
+            eq(schema.mediaVariants.isPublic, true),
+          ),
+        )
         .orderBy(schema.mediaVariants.width);
 
       return rows.map(mediaVariantFromRow);
@@ -151,6 +164,7 @@ export function createMediaService(
         byteSize: sourceBody.byteLength,
         width: input.width ?? asset.width,
         height: input.height ?? asset.height,
+        isPublic: true,
         createdAt: now().toISOString(),
       };
 
@@ -165,8 +179,101 @@ export function createMediaService(
         ...row,
         width: row.width ?? null,
         height: row.height ?? null,
+        isPublic: row.isPublic ?? true,
       });
     },
+
+    async markPublicVariantPrivate(
+      assetId: string,
+      variantKey: string,
+    ): Promise<MediaVariant | undefined> {
+      const [row] = await database.db
+        .update(schema.mediaVariants)
+        .set({ isPublic: false })
+        .where(
+          and(
+            eq(schema.mediaVariants.assetId, assetId),
+            eq(schema.mediaVariants.variantKey, variantKey),
+            eq(schema.mediaVariants.isPublic, true),
+          ),
+        )
+        .returning();
+
+      return row ? mediaVariantFromRow(row) : undefined;
+    },
+  };
+}
+
+export function extractMediaVariantRefsFromContentBlocks(
+  blocks: ContentBlock[],
+): MediaVariantRef[] {
+  const refs = new Map<string, MediaVariantRef>();
+
+  for (const block of blocks) {
+    if (block.type !== 'image') {
+      continue;
+    }
+
+    const ref = mediaVariantRefFromUrl(block.url);
+    if (ref) {
+      refs.set(`${ref.assetId}:${ref.variantKey}`, ref);
+    }
+  }
+
+  return [...refs.values()];
+}
+
+export async function markMediaVariantRefsPrivate(
+  database: ContentDatabase,
+  refs: MediaVariantRef[],
+): Promise<MediaVariant[]> {
+  const revoked: MediaVariant[] = [];
+
+  for (const ref of refs) {
+    const [row] = await database.db
+      .update(schema.mediaVariants)
+      .set({ isPublic: false })
+      .where(
+        and(
+          eq(schema.mediaVariants.assetId, ref.assetId),
+          eq(schema.mediaVariants.variantKey, ref.variantKey),
+          eq(schema.mediaVariants.isPublic, true),
+        ),
+      )
+      .returning();
+
+    if (row) {
+      revoked.push(mediaVariantFromRow(row));
+    }
+  }
+
+  return revoked;
+}
+
+function mediaVariantRefFromUrl(value: string): MediaVariantRef | undefined {
+  let pathname: string;
+
+  try {
+    pathname = new URL(value, 'https://corvine.local').pathname;
+  } catch {
+    return undefined;
+  }
+
+  const match = pathname.match(/^\/media\/([^/]+)\/([^/]+)$/);
+  if (!match) {
+    return undefined;
+  }
+
+  const assetId = decodeURIComponent(match[1] ?? '');
+  const variantKey = decodeURIComponent(match[2] ?? '');
+  if (!assetId || !variantKey) {
+    return undefined;
+  }
+
+  return {
+    assetId,
+    variantKey,
+    publicPath: createMediaVariantPublicPath(assetId, variantKey),
   };
 }
 
@@ -197,6 +304,7 @@ function mediaVariantFromRow(row: typeof schema.mediaVariants.$inferSelect): Med
     byteSize: row.byteSize,
     width: row.width ?? undefined,
     height: row.height ?? undefined,
+    isPublic: row.isPublic,
     createdAt: row.createdAt,
   };
 }

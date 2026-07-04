@@ -139,3 +139,15 @@ test('admin media API uploads a private source file and lists media assets', asy
     new TextEncoder().encode('image body'),
   );
 });
+
+test('admin media source API rejects unauthenticated source downloads', async () => {
+  const sourceRoute = await import('../../pages/api/admin/media/[id]/source.ts');
+
+  const response = await sourceRoute.GET({
+    cookies: cookiesWithSession(),
+    params: { id: 'media-asset-fixed' },
+  } as never);
+
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+});

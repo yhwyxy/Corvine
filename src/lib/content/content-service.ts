@@ -3,6 +3,10 @@ import { createCacheInvalidationEventService } from '../cache/cache-invalidation
 import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import {
+  extractMediaVariantRefsFromContentBlocks,
+  markMediaVariantRefsPrivate,
+} from '../media/media-service.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
 import { createPublicTagIndexEntries } from './tags.ts';
 import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
@@ -185,6 +189,10 @@ export function createContentService(
         path,
         cacheTags,
         version: `archive:${update.updatedAt}`,
+      });
+      await revokePublicMediaVariantsForArchivedContent(database, cacheInvalidationEvents, {
+        contentId: id,
+        body: JSON.parse(existing.bodyJson) as ContentBlock[],
       });
 
       return contentItemFromRow({ ...existing, ...update });
@@ -468,4 +476,41 @@ async function listActiveShareCodesForContent(
       return !share.expiresAt || Date.parse(share.expiresAt) > at.getTime();
     })
     .map((share) => share.shareCode);
+}
+
+async function revokePublicMediaVariantsForArchivedContent(
+  database: ContentDatabase,
+  cacheInvalidationEvents: ReturnType<typeof createCacheInvalidationEventService>,
+  input: {
+    contentId: string;
+    body: ContentBlock[];
+  },
+): Promise<void> {
+  const refs = extractMediaVariantRefsFromContentBlocks(input.body);
+  const revokedVariants = await markMediaVariantRefsPrivate(database, refs);
+  const revokedKeys = new Set(
+    revokedVariants.map((variant) => `${variant.assetId}:${variant.variantKey}`),
+  );
+
+  for (const ref of refs) {
+    if (!revokedKeys.has(`${ref.assetId}:${ref.variantKey}`)) {
+      continue;
+    }
+
+    await cacheInvalidationEvents.recordEvent({
+      type: 'media_update',
+      contentId: input.contentId,
+      path: ref.publicPath,
+      cacheTags: [
+        `content:${input.contentId}`,
+        `media:${ref.assetId}`,
+        `media-variant:${ref.assetId}:${ref.variantKey}`,
+      ],
+      payload: {
+        operation: 'revoke_public_variant',
+        assetId: ref.assetId,
+        variantKey: ref.variantKey,
+      },
+    });
+  }
 }

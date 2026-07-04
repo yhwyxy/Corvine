@@ -22,6 +22,7 @@ export interface MediaVariant {
   byteSize: number;
   width?: number;
   height?: number;
+  isPublic: boolean;
   createdAt: string;
 }
 

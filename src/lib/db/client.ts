@@ -212,6 +212,7 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         byte_size INTEGER NOT NULL,
         width INTEGER,
         height INTEGER,
+        is_public INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL
       )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS media_variants_asset_variant_idx
@@ -238,6 +239,10 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
   await executeIgnoringDuplicateColumn(
     database,
     'ALTER TABLE content_items ADD COLUMN published_revision_id TEXT',
+  );
+  await executeIgnoringDuplicateColumn(
+    database,
+    'ALTER TABLE media_variants ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1',
   );
 
   await rebuildPublicTagIndex(database);

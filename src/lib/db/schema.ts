@@ -158,6 +158,7 @@ export const mediaVariants = sqliteTable('media_variants', {
   byteSize: integer('byte_size').notNull(),
   width: integer('width'),
   height: integer('height'),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
   createdAt: text('created_at').notNull(),
 });
 

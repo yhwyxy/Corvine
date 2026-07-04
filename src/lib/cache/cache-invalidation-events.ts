@@ -3,7 +3,7 @@ import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue, type JobQueue } from '../jobs/job-queue.ts';
 
-export type CacheInvalidationEventType = 'content_update' | 'share_update';
+export type CacheInvalidationEventType = 'content_update' | 'share_update' | 'media_update';
 export type CacheInvalidationEventStatus = 'pending' | 'processing' | 'done' | 'failed';
 
 export interface CacheInvalidationEvent {

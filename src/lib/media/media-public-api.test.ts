@@ -61,5 +61,15 @@ test('public media route serves public variants without authentication', async (
   } as never);
 
   assert.equal(missing.status, 404);
-});
 
+  await service.markPublicVariantPrivate(asset.id, 'article-1200w');
+
+  const revoked = await route.GET({
+    params: {
+      assetId: asset.id,
+      variantKey: 'article-1200w',
+    },
+  } as never);
+
+  assert.equal(revoked.status, 404);
+});
