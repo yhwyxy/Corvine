@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAdminWorkbenchRows } from './admin-workbench.ts';
+import {
+  createAdminWorkbenchCreateActions,
+  createAdminWorkbenchRows,
+} from './admin-workbench.ts';
 import type { ContentItem } from './types.ts';
 
 const content = {
@@ -31,8 +34,29 @@ test('admin workbench rows expose every existing content operation entry', () =>
         revisions: '/api/admin/content/content-1/revisions',
         export: '/api/admin/content/content-1/export',
         share: '/api/admin/content/content-1/shares',
+        archive: '/api/admin/content/content-1/archive',
         knowledgeTree: '/api/admin/knowledge/tree',
       },
+    },
+  ]);
+});
+
+test('admin workbench exposes create actions for each public content type', () => {
+  assert.deepEqual(createAdminWorkbenchCreateActions(), [
+    {
+      type: 'post',
+      label: '新建长文',
+      action: '/api/admin/content',
+    },
+    {
+      type: 'dynamic',
+      label: '新建动态',
+      action: '/api/admin/content',
+    },
+    {
+      type: 'knowledge',
+      label: '新建知识',
+      action: '/api/admin/content',
     },
   ]);
 });

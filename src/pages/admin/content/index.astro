@@ -1,7 +1,10 @@
 ---
 import SiteLayout from '../../../layouts/SiteLayout.astro'
 import { requireAdminSession } from '../../../lib/auth/require-admin.ts'
-import { createAdminWorkbenchRows } from '../../../lib/content/admin-workbench.ts'
+import {
+  createAdminWorkbenchCreateActions,
+  createAdminWorkbenchRows,
+} from '../../../lib/content/admin-workbench.ts'
 import { createContentService } from '../../../lib/content/content-service.ts'
 import { formatContentDate, getTypeLabel } from '../../../lib/content/format.ts'
 import { getContentDatabase } from '../../../lib/db/runtime.ts'
@@ -20,6 +23,7 @@ if (!session) {
 
 const service = createContentService(await getContentDatabase())
 const rows = createAdminWorkbenchRows(await service.listAdminContent())
+const createActions = createAdminWorkbenchCreateActions()
 const knowledgeTreePath = rows[0]?.actions.knowledgeTree ?? '/api/admin/knowledge/tree'
 
 const statusLabel = {
@@ -42,7 +46,17 @@ const visibilityLabel = {
         <p class="admin-workbench__eyebrow">Admin</p>
         <h1 class="admin-workbench__title">内容工作台</h1>
       </div>
-      <a class="admin-workbench__tree" href={knowledgeTreePath}>知识树</a>
+      <div class="admin-workbench__toolbar">
+        {createActions.map((action) => (
+          <form method="post" action={action.action}>
+            <input type="hidden" name="type" value={action.type} />
+            <button class="admin-workbench__toolbar-action" type="submit">
+              {action.label}
+            </button>
+          </form>
+        ))}
+        <a class="admin-workbench__toolbar-action" href={knowledgeTreePath}>知识树</a>
+      </div>
     </header>
 
     {rows.length === 0 ? (
@@ -52,6 +66,7 @@ const visibilityLabel = {
         {rows.map((row) => {
           const content = row.content
           const canShare = content.status === 'published'
+          const canArchive = content.status === 'published'
 
           return (
             <li class="admin-workbench__row">
@@ -75,6 +90,12 @@ const visibilityLabel = {
                 <form method="post" action={row.actions.publish}>
                   <button class="admin-workbench__action" type="submit">发布</button>
                 </form>
+                {canArchive && (
+                  <form method="post" action={row.actions.archive}>
+                    <input type="hidden" name="redirectTo" value="/admin/content/" />
+                    <button class="admin-workbench__action" type="submit">归档</button>
+                  </form>
+                )}
                 <a class="admin-workbench__action" href={row.actions.revisions}>版本</a>
                 {canShare ? (
                   <>
@@ -129,13 +150,33 @@ const visibilityLabel = {
     line-height: 1.3;
   }
 
-  .admin-workbench__tree {
+  .admin-workbench__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.45rem;
+  }
+
+  .admin-workbench__toolbar form {
+    display: contents;
+  }
+
+  .admin-workbench__toolbar-action {
     flex: none;
     border: 1px solid var(--color-border);
     border-radius: 6px;
+    background: var(--color-surface);
     padding: 0.45rem 0.7rem;
     color: var(--color-text-secondary);
+    font: inherit;
     font-size: 0.8125rem;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+
+  .admin-workbench__toolbar-action:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
   }
 
   .admin-workbench__list {
@@ -245,6 +286,10 @@ const visibilityLabel = {
     .admin-workbench__actions {
       justify-content: flex-start;
       max-width: none;
+    }
+
+    .admin-workbench__toolbar {
+      justify-content: flex-start;
     }
   }
 </style>
