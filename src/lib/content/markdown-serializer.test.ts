@@ -11,7 +11,7 @@ test('markdown serializer writes a stable golden document for all supported cont
     { type: 'quote', text: 'Quoted <text> stays readable.' },
     { type: 'callout', variant: 'warning', text: 'Check the cache tags.' },
     { type: 'code', lang: 'ts', text: 'const tag = `cache:${id}`;\nconsole.log(tag);' },
-    { type: 'image', url: '/img/cache.png', alt: 'Cache diagram' },
+    { type: 'image', url: '/media/asset-1/cache-diagram', alt: 'Cache diagram' },
   ];
 
   assert.equal(
@@ -33,7 +33,7 @@ const tag = \`cache:\${id}\`;
 console.log(tag);
 \`\`\`
 
-![Cache diagram](/img/cache.png)`,
+![Cache diagram](/media/asset-1/cache-diagram)`,
   );
 });
 
@@ -45,5 +45,19 @@ test('markdown serializer preserves code fences by expanding conflicting backtic
   assert.equal(
     serializeContentBlocksToMarkdown(blocks),
     '````\n```md\nnested fence\n```\n````',
+  );
+});
+
+test('markdown serializer omits unsafe image URLs', () => {
+  const blocks: ContentBlock[] = [
+    { type: 'image', url: 'javascript:alert(1)', alt: 'Unsafe' },
+    { type: 'image', url: '/api/admin/media/asset-1/source', alt: 'Private source' },
+    { type: 'image', url: '/media/asset-1/article-1200w', alt: 'System media' },
+    { type: 'image', url: 'https://example.com/safe image.png', alt: 'Remote safe' },
+  ];
+
+  assert.equal(
+    serializeContentBlocksToMarkdown(blocks),
+    '![System media](/media/asset-1/article-1200w)\n\n![Remote safe](https://example.com/safe%20image.png)',
   );
 });

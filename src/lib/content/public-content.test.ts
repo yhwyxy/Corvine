@@ -10,6 +10,7 @@ import {
 } from './policy.ts';
 import { renderBodyToHtml } from './format.ts';
 import { contentItems, contentShares } from './seed.ts';
+import type { ContentBlock } from './types.ts';
 
 test('public listed content is indexable and appears in public lists', () => {
   const listed = getListedContent();
@@ -74,7 +75,7 @@ test('rendered HTML escapes dynamic content and clamps heading levels', () => {
     },
     {
       type: 'image',
-      url: '/cover.png" onerror="alert(1)',
+      url: '/media/asset-1/article-1200w',
       alt: 'Cover <img>',
     },
   ]);
@@ -83,6 +84,35 @@ test('rendered HTML escapes dynamic content and clamps heading levels', () => {
   assert.doesNotMatch(html, /onclick/);
   assert.doesNotMatch(html, /onerror="/);
   assert.match(html, /Hello &lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
-  assert.match(html, /src="\/cover\.png&quot; onerror=&quot;alert\(1\)"/);
+  assert.match(html, /src="\/media\/asset-1\/article-1200w"/);
   assert.match(html, /alt="Cover &lt;img&gt;"/);
+});
+
+test('rendered HTML skips unknown blocks and unsafe image URLs', () => {
+  const html = renderBodyToHtml([
+    {
+      type: 'html',
+      text: '<img src=x onerror=alert(1)>',
+    } as unknown as ContentBlock,
+    {
+      type: 'image',
+      url: 'javascript:alert(1)',
+      alt: 'unsafe javascript image',
+    },
+    {
+      type: 'image',
+      url: '/api/admin/media/private-source/source',
+      alt: 'private source',
+    },
+    {
+      type: 'image',
+      url: 'https://example.com/safe.png',
+      alt: 'safe remote image',
+    },
+  ]);
+
+  assert.doesNotMatch(html, /javascript:/);
+  assert.doesNotMatch(html, /private-source/);
+  assert.doesNotMatch(html, /onerror/);
+  assert.match(html, /src="https:\/\/example\.com\/safe\.png"/);
 });
