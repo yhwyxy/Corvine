@@ -4,16 +4,32 @@ import {
   createContentDatabase,
   migrateContentDatabase,
 } from '../db/client.ts';
+import { createJobQueue } from '../jobs/job-queue.ts';
 import { createCacheInvalidationEventService } from './cache-invalidation-events.ts';
 
 async function createEventFixture() {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
 
+  let eventId = 0;
+  let jobId = 0;
+  const jobQueue = createJobQueue(database, {
+    now: () => new Date('2026-07-04T09:00:00.000Z'),
+    createId: () => {
+      jobId += 1;
+      return `job-${jobId}`;
+    },
+  });
+
   return {
+    jobQueue,
     service: createCacheInvalidationEventService(database, {
       now: () => new Date('2026-07-04T09:00:00.000Z'),
-      createId: () => 'cache-event-fixed',
+      createId: () => {
+        eventId += 1;
+        return `cache-event-${eventId}`;
+      },
+      jobQueue,
     }),
   };
 }
@@ -42,7 +58,7 @@ test('cache invalidation event service records pending events with cache tags', 
   const pending = await service.listPendingEvents();
 
   assert.deepEqual(event, {
-    id: 'cache-event-fixed',
+    id: 'cache-event-1',
     type: 'content_update',
     status: 'pending',
     contentId: 'content-1',
@@ -66,4 +82,74 @@ test('cache invalidation event service records pending events with cache tags', 
     error: undefined,
   });
   assert.deepEqual(pending, [event]);
+});
+
+test('cache invalidation event service enqueues a cache purge job for an event', async () => {
+  const { jobQueue, service } = await createEventFixture();
+
+  const event = await service.recordEvent({
+    type: 'share_update',
+    contentId: 'content-1',
+    shareCode: 'share-code-1',
+    path: '/p/share-code-1/',
+    cacheTags: ['share:share-code-1', 'content:content-1'],
+    payload: {
+      operation: 'create',
+      contentId: 'content-1',
+    },
+  });
+
+  const jobs = await jobQueue.listJobs({ type: 'cache_purge' });
+
+  assert.deepEqual(
+    jobs.map(({ type, status, dedupeKey, payload }) => ({
+      type,
+      status,
+      dedupeKey,
+      payload,
+    })),
+    [
+      {
+        type: 'cache_purge',
+        status: 'pending',
+        dedupeKey: 'cache-purge:path:/p/share-code-1/',
+        payload: {
+          cacheInvalidationEventId: event.id,
+          eventType: 'share_update',
+          contentId: 'content-1',
+          shareCode: 'share-code-1',
+          path: '/p/share-code-1/',
+          cacheTags: ['share:share-code-1', 'content:content-1'],
+          eventPayload: {
+            operation: 'create',
+            contentId: 'content-1',
+          },
+        },
+      },
+    ],
+  );
+});
+
+test('cache invalidation event service dedupes active cache purge jobs by path', async () => {
+  const { jobQueue, service } = await createEventFixture();
+
+  await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-1',
+    path: '/blog/cache-events/',
+    cacheTags: ['content:content-1'],
+    payload: { operation: 'publish' },
+  });
+  await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-1',
+    path: '/blog/cache-events/',
+    cacheTags: ['content:content-1'],
+    payload: { operation: 'publish-again' },
+  });
+
+  const jobs = await jobQueue.listJobs({ type: 'cache_purge' });
+
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0]?.dedupeKey, 'cache-purge:path:/blog/cache-events/');
 });
