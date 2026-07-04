@@ -1,0 +1,13 @@
+---
+import { renderBodyToHtml } from '../lib/content/format.ts'
+import type { ContentBlock } from '../lib/content/types.ts'
+
+interface Props {
+  blocks: ContentBlock[]
+}
+
+const { blocks } = Astro.props
+const html = renderBodyToHtml(blocks)
+---
+
+<div class="article-content" set:html={html} />

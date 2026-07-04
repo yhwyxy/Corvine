@@ -1,0 +1,53 @@
+---
+import ContentDetail from '../../components/ContentDetail.astro'
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { canIndexContent } from '../../lib/content/policy.ts'
+import { createContentService } from '../../lib/content/content-service.ts'
+import { getContentDatabase, getContentRepository } from '../../lib/db/runtime.ts'
+import { applyHeaders, contentDetailCacheHeaders } from '../../lib/http/cache.ts'
+
+const { slug } = Astro.params
+const database = await getContentDatabase()
+const repository = await getContentRepository()
+const post = slug ? await repository.getContentByTypeAndSlug('post', slug) : undefined
+
+if (!post) {
+  const redirect = await createContentService(database).resolveRedirect(Astro.url.pathname)
+  if (redirect) {
+    return Astro.redirect(redirect.toPath, redirect.status)
+  }
+  return Astro.redirect('/404')
+}
+
+const canonicalPath = `/blog/${post.slug}/`
+const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
+const noindex = !canIndexContent(post)
+
+applyHeaders(Astro.response, contentDetailCacheHeaders({
+  contentId: post.id,
+  type: post.type,
+  slug: post.slug,
+}))
+---
+
+<SiteLayout
+  activeSection="blog"
+  title={post.title}
+  description={post.excerpt}
+  canonicalPath={canonicalPath}
+  noindex={noindex}
+>
+  <Fragment slot="head">
+    <meta property="og:title" content={post.title} />
+    <meta property="og:description" content={post.excerpt} />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content={canonicalUrl} />
+    {post.publishedAt && <meta property="article:published_time" content={post.publishedAt} />}
+    {post.updatedAt && <meta property="article:modified_time" content={post.updatedAt} />}
+    {post.tags.map((tag) => (
+      <meta property="article:tag" content={tag} />
+    ))}
+  </Fragment>
+
+  <ContentDetail content={post} backHref="/blog/" backLabel="← 返回长文" />
+</SiteLayout>

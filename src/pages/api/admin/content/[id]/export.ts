@@ -1,0 +1,37 @@
+import type { APIRoute } from 'astro';
+import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
+import { createContentExportService } from '../../../../../lib/content/export-service.ts';
+import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
+import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
+
+export const GET: APIRoute = async ({ cookies, params }) => {
+  const session = await requireAdminSession(cookies);
+
+  if (!session) {
+    return Response.json({ error: 'Not authenticated' }, {
+      status: 401,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  if (!params.id) {
+    return Response.json({ error: 'Content id is required' }, {
+      status: 400,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  const service = createContentExportService(await getContentDatabase());
+  const contentPackage = await service.exportPublishedContentPackage(params.id);
+
+  if (!contentPackage) {
+    return Response.json({ error: 'Published content package not found' }, {
+      status: 404,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  return Response.json({ contentPackage }, {
+    headers: privateCacheHeaders(),
+  });
+};

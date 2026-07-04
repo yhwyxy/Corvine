@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  canIndexContent,
+  canViewContent,
+  getContentByTypeAndSlug,
+  getListedContent,
+  getPublicPath,
+  getStaticContentPaths,
+} from './policy.ts';
+import { renderBodyToHtml } from './format.ts';
+import { contentItems, contentShares } from './seed.ts';
+
+test('public listed content is indexable and appears in public lists', () => {
+  const listed = getListedContent();
+
+  assert.ok(listed.every((item) => item.status === 'published'));
+  assert.ok(listed.every((item) => item.visibility === 'public'));
+  assert.ok(listed.every((item) => item.listed));
+  assert.ok(listed.some((item) => item.slug === 'edge-cache-journal'));
+});
+
+test('anonymous visitors cannot index private drafts or unlisted share content', () => {
+  const draft = contentItems.find((item) => item.status === 'draft');
+  const unlisted = contentItems.find((item) => item.visibility === 'unlisted');
+
+  assert.ok(draft);
+  assert.ok(unlisted);
+  assert.equal(canIndexContent(draft), false);
+  assert.equal(canIndexContent(unlisted), false);
+});
+
+test('enabled unlisted share can be viewed but expired share cannot', () => {
+  const unlisted = contentItems.find((item) => item.visibility === 'unlisted');
+  assert.ok(unlisted);
+
+  const activeShare = contentShares.find(
+    (share) => share.contentId === unlisted.id && share.enabled,
+  );
+  const expiredShare = contentShares.find(
+    (share) => share.shareCode === 'expired-field-note',
+  );
+
+  assert.ok(activeShare);
+  assert.ok(expiredShare);
+  assert.equal(canViewContent({ content: unlisted, share: activeShare }), true);
+  assert.equal(canViewContent({ content: unlisted, share: expiredShare }), false);
+});
+
+test('content lookup and canonical paths follow type-specific public URLs', () => {
+  const post = getContentByTypeAndSlug('post', 'edge-cache-journal');
+  const knowledge = getContentByTypeAndSlug('knowledge', 'durable-slugs');
+
+  assert.ok(post);
+  assert.ok(knowledge);
+  assert.equal(getPublicPath(post), '/blog/edge-cache-journal/');
+  assert.equal(getPublicPath(knowledge), '/kb/p/durable-slugs/');
+});
+
+test('static content paths only include anonymously viewable content', () => {
+  const postSlugs = getStaticContentPaths('post').map((path) => path.params.slug);
+  const knowledgeSlugs = getStaticContentPaths('knowledge').map((path) => path.params.slug);
+
+  assert.deepEqual(postSlugs, ['edge-cache-journal']);
+  assert.deepEqual(knowledgeSlugs, ['durable-slugs']);
+});
+
+test('rendered HTML escapes dynamic content and clamps heading levels', () => {
+  const html = renderBodyToHtml([
+    {
+      type: 'heading',
+      text: 'Hello <script>alert("x")</script>',
+      level: '2 onclick="alert(1)"' as unknown as 2,
+    },
+    {
+      type: 'image',
+      url: '/cover.png" onerror="alert(1)',
+      alt: 'Cover <img>',
+    },
+  ]);
+
+  assert.match(html, /<h2 id="hello-script-alert-x-script">/);
+  assert.doesNotMatch(html, /onclick/);
+  assert.doesNotMatch(html, /onerror="/);
+  assert.match(html, /Hello &lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
+  assert.match(html, /src="\/cover\.png&quot; onerror=&quot;alert\(1\)"/);
+  assert.match(html, /alt="Cover &lt;img&gt;"/);
+});

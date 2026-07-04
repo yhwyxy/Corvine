@@ -1,0 +1,52 @@
+---
+import ContentDetail from '../../components/ContentDetail.astro'
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { createContentService } from '../../lib/content/content-service.ts'
+import { canIndexContent } from '../../lib/content/policy.ts'
+import { getContentDatabase, getContentRepository } from '../../lib/db/runtime.ts'
+import { applyHeaders, contentDetailCacheHeaders } from '../../lib/http/cache.ts'
+
+const { slug } = Astro.params
+const database = await getContentDatabase()
+const repository = await getContentRepository()
+const dynamic = slug ? await repository.getContentByTypeAndSlug('dynamic', slug) : undefined
+
+if (!dynamic) {
+  const redirect = await createContentService(database).resolveRedirect(Astro.url.pathname)
+  if (redirect) {
+    return Astro.redirect(redirect.toPath, redirect.status)
+  }
+  return Astro.redirect('/404')
+}
+
+const canonicalPath = `/dynamics/${dynamic.slug}/`
+const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
+const noindex = !canIndexContent(dynamic)
+
+applyHeaders(Astro.response, contentDetailCacheHeaders({
+  contentId: dynamic.id,
+  type: dynamic.type,
+  slug: dynamic.slug,
+}))
+---
+
+<SiteLayout
+  activeSection="dynamics"
+  title={dynamic.title}
+  description={dynamic.excerpt}
+  canonicalPath={canonicalPath}
+  noindex={noindex}
+>
+  <Fragment slot="head">
+    <meta property="og:title" content={dynamic.title} />
+    <meta property="og:description" content={dynamic.excerpt} />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content={canonicalUrl} />
+    {dynamic.publishedAt && <meta property="article:published_time" content={dynamic.publishedAt} />}
+    {dynamic.tags.map((tag) => (
+      <meta property="article:tag" content={tag} />
+    ))}
+  </Fragment>
+
+  <ContentDetail content={dynamic} backHref="/dynamics/" backLabel="← 返回动态" showExcerpt={false} />
+</SiteLayout>

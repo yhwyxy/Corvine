@@ -1,0 +1,231 @@
+import { eq } from 'drizzle-orm';
+import { hashPassword, verifyPassword } from '../auth/password.ts';
+import type { ContentDatabase } from '../db/client.ts';
+import * as schema from '../db/schema.ts';
+import { canViewContent } from './policy.ts';
+import type { ContentBlock, ContentItem, ContentShare, PublicContentType } from './types.ts';
+
+type ContentRow = typeof schema.contentItems.$inferSelect;
+type RevisionRow = typeof schema.contentRevisions.$inferSelect;
+type ShareRow = typeof schema.contentShares.$inferSelect;
+
+export interface ContentShareServiceOptions {
+  now?: () => Date;
+  createId?: () => string;
+  createShareCode?: () => string;
+}
+
+export interface CreateShareInput {
+  password?: string;
+  expiresAt?: string;
+  listed?: boolean;
+}
+
+export interface VerifyShareAccessInput {
+  shareCode: string;
+  password?: string;
+  now?: Date;
+}
+
+export interface ShareAccess {
+  content: ContentItem;
+  share: ContentShare;
+}
+
+export function createContentShareService(
+  database: ContentDatabase,
+  options: ContentShareServiceOptions = {},
+) {
+  const now = options.now ?? (() => new Date());
+  const createId = options.createId ?? (() => `share-${crypto.randomUUID()}`);
+  const createShareCode = options.createShareCode ?? createRandomShareCode;
+
+  return {
+    async createShare(contentId: string, input: CreateShareInput = {}): Promise<ContentShare> {
+      const content = await database.db.query.contentItems.findFirst({
+        where: eq(schema.contentItems.id, contentId),
+      });
+
+      if (!content) {
+        throw new Error(`Content not found: ${contentId}`);
+      }
+
+      if (content.status !== 'published') {
+        throw new Error('Only published content can be shared');
+      }
+
+      const passwordProtected = Boolean(input.password);
+      const share = {
+        id: createId(),
+        contentId,
+        shareCode: createShareCode(),
+        enabled: true,
+        listed: input.listed ?? false,
+        passwordProtected,
+        passwordHash: input.password ? await hashPassword(input.password) : undefined,
+        expiresAt: input.expiresAt,
+        revokedAt: undefined,
+      } satisfies typeof schema.contentShares.$inferInsert;
+
+      await database.db.insert(schema.contentShares).values(share);
+      return contentShareFromRow(share);
+    },
+
+    async getActiveShare(shareCode: string, at = now()): Promise<ContentShare | undefined> {
+      const share = await database.db.query.contentShares.findFirst({
+        where: eq(schema.contentShares.shareCode, shareCode),
+      });
+
+      if (!share) {
+        return undefined;
+      }
+
+      if (!isActiveShare(share, at)) {
+        return undefined;
+      }
+
+      return contentShareFromRow(share);
+    },
+
+    async verifyShareAccess(input: VerifyShareAccessInput): Promise<ShareAccess | undefined> {
+      const at = input.now ?? now();
+      const share = await database.db.query.contentShares.findFirst({
+        where: eq(schema.contentShares.shareCode, input.shareCode),
+      });
+
+      if (!share || !isActiveShare(share, at)) {
+        return undefined;
+      }
+
+      if (share.passwordProtected) {
+        if (!input.password || !share.passwordHash) {
+          return undefined;
+        }
+
+        const passwordMatches = await verifyPassword(input.password, share.passwordHash);
+        if (!passwordMatches) {
+          return undefined;
+        }
+      }
+
+      const row = await database.db.query.contentItems.findFirst({
+        where: eq(schema.contentItems.id, share.contentId),
+      });
+
+      if (!row) {
+        return undefined;
+      }
+
+      const content = await publicContentFromRow(database, row);
+      const contentShare = contentShareFromRow(share);
+
+      if (!canViewContent({ content, share: contentShare, now: at })) {
+        return undefined;
+      }
+
+      return { content, share: contentShare };
+    },
+
+    async revokeShare(shareCode: string): Promise<ContentShare | undefined> {
+      const share = await database.db.query.contentShares.findFirst({
+        where: eq(schema.contentShares.shareCode, shareCode),
+      });
+
+      if (!share) {
+        return undefined;
+      }
+
+      const timestamp = now().toISOString();
+      const revoked = {
+        ...share,
+        enabled: false,
+        revokedAt: timestamp,
+      };
+
+      await database.db
+        .update(schema.contentShares)
+        .set({
+          enabled: false,
+          revokedAt: timestamp,
+        })
+        .where(eq(schema.contentShares.shareCode, shareCode));
+
+      return contentShareFromRow(revoked);
+    },
+  };
+}
+
+function isActiveShare(share: ShareRow, now: Date): boolean {
+  if (!share.enabled || share.revokedAt) {
+    return false;
+  }
+
+  if (share.expiresAt && Date.parse(share.expiresAt) <= now.getTime()) {
+    return false;
+  }
+
+  return true;
+}
+
+async function publicContentFromRow(
+  database: ContentDatabase,
+  row: ContentRow,
+): Promise<ContentItem> {
+  if (!row.publishedRevisionId) {
+    return contentItemFromRow(row);
+  }
+
+  const revision = await database.db.query.contentRevisions.findFirst({
+    where: eq(schema.contentRevisions.id, row.publishedRevisionId),
+  });
+
+  if (!revision) {
+    return contentItemFromRow(row);
+  }
+
+  return contentItemFromRow(row, revision);
+}
+
+function contentItemFromRow(row: ContentRow, revision?: RevisionRow): ContentItem {
+  return {
+    id: row.id,
+    type: row.type as PublicContentType,
+    slug: revision?.slug ?? row.slug,
+    title: revision?.title ?? row.title,
+    subtitle: row.subtitle ?? undefined,
+    status: row.status as ContentItem['status'],
+    visibility: row.visibility as ContentItem['visibility'],
+    listed: row.listed,
+    publishedRevisionId: row.publishedRevisionId ?? undefined,
+    publishedAt: row.publishedAt ?? undefined,
+    updatedAt: row.updatedAt,
+    excerpt: revision?.excerpt ?? row.excerpt,
+    readingMinutes: revision?.readingMinutes ?? row.readingMinutes,
+    tags: JSON.parse(revision?.tagsJson ?? row.tagsJson) as string[],
+    body: JSON.parse(revision?.bodyJson ?? row.bodyJson) as ContentBlock[],
+    category: row.category ?? undefined,
+    series: row.series ?? undefined,
+    location: row.location ?? undefined,
+  };
+}
+
+function contentShareFromRow(row: ShareRow | typeof schema.contentShares.$inferInsert): ContentShare {
+  return {
+    id: row.id,
+    contentId: row.contentId,
+    shareCode: row.shareCode,
+    enabled: row.enabled ?? true,
+    listed: row.listed ?? false,
+    passwordProtected: row.passwordProtected ?? false,
+    expiresAt: row.expiresAt ?? undefined,
+    revokedAt: row.revokedAt ?? undefined,
+  };
+}
+
+function createRandomShareCode(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(12)))
+    .toString('base64')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+}

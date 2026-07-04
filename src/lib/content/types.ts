@@ -1,0 +1,76 @@
+export type ContentStatus = 'draft' | 'published' | 'archived';
+export type ContentVisibility = 'private' | 'public' | 'unlisted';
+export type PublicContentType = 'post' | 'knowledge' | 'dynamic';
+
+export type ContentBlock =
+  | {
+      type: 'paragraph';
+      text: string;
+    }
+  | {
+      type: 'heading';
+      text: string;
+      level?: 2 | 3 | 4;
+    }
+  | {
+      type: 'list';
+      items: string[];
+    }
+  | {
+      type: 'quote';
+      text: string;
+    }
+  | {
+      type: 'callout';
+      text: string;
+      variant?: 'info' | 'warning' | 'note';
+    }
+  | {
+      type: 'code';
+      text: string;
+      lang?: string;
+    }
+  | {
+      type: 'image';
+      url: string;
+      alt?: string;
+    };
+
+export interface ContentItem {
+  id: string;
+  type: PublicContentType;
+  slug: string;
+  title: string;
+  subtitle?: string;
+  status: ContentStatus;
+  visibility: ContentVisibility;
+  listed: boolean;
+  publishedRevisionId?: string;
+  publishedAt?: string;
+  updatedAt: string;
+  excerpt: string;
+  readingMinutes: number;
+  tags: string[];
+  body: ContentBlock[];
+  category?: string;
+  series?: string;
+  location?: string;
+}
+
+export interface ContentShare {
+  id: string;
+  contentId: string;
+  shareCode: string;
+  enabled: boolean;
+  listed: boolean;
+  passwordProtected: boolean;
+  expiresAt?: string;
+  revokedAt?: string;
+}
+
+export interface ViewContentInput {
+  content: ContentItem;
+  share?: ContentShare;
+  viewer?: 'admin' | 'anonymous';
+  now?: Date;
+}

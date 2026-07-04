@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
+import {
+  createContentDatabase,
+  migrateContentDatabase,
+} from '../db/client.ts';
+import * as schema from '../db/schema.ts';
+import { createContentService } from './content-service.ts';
+import { createContentShareService } from './share-service.ts';
+
+async function createShareFixture() {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+
+  let contentId = 0;
+  let revisionId = 0;
+  let shareId = 0;
+  let shareCodeId = 0;
+
+  return {
+    database,
+    contentService: createContentService(database, {
+      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      createId: (prefix) => {
+        if (prefix === 'content') {
+          contentId += 1;
+          return `content-${contentId}`;
+        }
+
+        if (prefix.startsWith('revision-')) {
+          revisionId += 1;
+          return `revision-${revisionId}`;
+        }
+
+        return `${prefix}-fixed`;
+      },
+    }),
+    shareService: createContentShareService(database, {
+      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      createId: () => {
+        shareId += 1;
+        return `share-${shareId}`;
+      },
+      createShareCode: () => {
+        shareCodeId += 1;
+        return `share-code-${shareCodeId}`;
+      },
+    }),
+  };
+}
+
+async function createPublishedUnlistedContent(
+  fixture: Awaited<ReturnType<typeof createShareFixture>>,
+) {
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug: 'field-note-share',
+    title: 'Field Note Share',
+    excerpt: 'A note shared by secret link.',
+    readingMinutes: 2,
+    tags: ['share'],
+    body: [{ type: 'paragraph', text: 'Shared body.' }],
+  });
+
+  await fixture.contentService.publishContent(draft.id);
+  await fixture.database.db
+    .update(schema.contentItems)
+    .set({ visibility: 'unlisted', listed: false })
+    .where(eq(schema.contentItems.id, draft.id));
+
+  return draft.id;
+}
+
+test('share service creates active unlisted share codes and resolves content through them', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+
+  const share = await fixture.shareService.createShare(contentId);
+  const access = await fixture.shareService.verifyShareAccess({
+    shareCode: share.shareCode,
+  });
+
+  assert.equal(share.shareCode, 'share-code-1');
+  assert.equal(share.enabled, true);
+  assert.equal(share.passwordProtected, false);
+  assert.equal(access?.content.id, contentId);
+  assert.equal(access?.content.visibility, 'unlisted');
+});
+
+test('share service stores password hashes and requires the correct password', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+
+  const share = await fixture.shareService.createShare(contentId, {
+    password: 'correct horse battery staple',
+  });
+  const row = await fixture.database.db.query.contentShares.findFirst({
+    where: eq(schema.contentShares.shareCode, share.shareCode),
+  });
+
+  assert.equal(share.passwordProtected, true);
+  assert.ok(row?.passwordHash);
+  assert.notEqual(row?.passwordHash, 'correct horse battery staple');
+  assert.equal(await fixture.shareService.verifyShareAccess({ shareCode: share.shareCode }), undefined);
+  assert.equal(
+    await fixture.shareService.verifyShareAccess({
+      shareCode: share.shareCode,
+      password: 'wrong password',
+    }),
+    undefined,
+  );
+  assert.equal(
+    (await fixture.shareService.verifyShareAccess({
+      shareCode: share.shareCode,
+      password: 'correct horse battery staple',
+    }))?.content.id,
+    contentId,
+  );
+});
+
+test('share service hides expired and revoked share links', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+
+  const expired = await fixture.shareService.createShare(contentId, {
+    expiresAt: '2026-07-03T11:59:00.000Z',
+  });
+  const active = await fixture.shareService.createShare(contentId);
+
+  await fixture.shareService.revokeShare(active.shareCode);
+
+  assert.equal(
+    await fixture.shareService.verifyShareAccess({ shareCode: expired.shareCode }),
+    undefined,
+  );
+  assert.equal(
+    await fixture.shareService.verifyShareAccess({ shareCode: active.shareCode }),
+    undefined,
+  );
+});

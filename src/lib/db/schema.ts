@@ -1,0 +1,96 @@
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const contentItems = sqliteTable('content_items', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  slug: text('slug').notNull(),
+  title: text('title').notNull(),
+  subtitle: text('subtitle'),
+  status: text('status').notNull(),
+  visibility: text('visibility').notNull(),
+  listed: integer('listed', { mode: 'boolean' }).notNull().default(false),
+  publishedRevisionId: text('published_revision_id'),
+  publishedAt: text('published_at'),
+  updatedAt: text('updated_at').notNull(),
+  excerpt: text('excerpt').notNull(),
+  readingMinutes: integer('reading_minutes').notNull(),
+  tagsJson: text('tags_json').notNull(),
+  bodyJson: text('body_json').notNull(),
+  category: text('category'),
+  series: text('series'),
+  location: text('location'),
+});
+
+export const contentRevisions = sqliteTable('content_revisions', {
+  id: text('id').primaryKey(),
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  revisionNo: integer('revision_no').notNull(),
+  slug: text('slug').notNull(),
+  title: text('title').notNull(),
+  contentMd: text('content_md').notNull(),
+  bodyJson: text('body_json').notNull(),
+  excerpt: text('excerpt').notNull(),
+  readingMinutes: integer('reading_minutes').notNull(),
+  tagsJson: text('tags_json').notNull(),
+  reason: text('reason').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const contentRedirects = sqliteTable('content_redirects', {
+  id: text('id').primaryKey(),
+  contentId: text('content_id').references(() => contentItems.id),
+  fromPath: text('from_path').notNull().unique(),
+  toPath: text('to_path').notNull(),
+  status: integer('status').notNull().default(301),
+  createdAt: text('created_at').notNull(),
+});
+
+export const contentShares = sqliteTable('content_shares', {
+  id: text('id').primaryKey(),
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  shareCode: text('share_code').notNull().unique(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  listed: integer('listed', { mode: 'boolean' }).notNull().default(false),
+  passwordProtected: integer('password_protected', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  passwordHash: text('password_hash'),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+});
+
+export const publicTagIndex = sqliteTable('public_tag_index', {
+  id: text('id').primaryKey(),
+  tagSlug: text('tag_slug').notNull(),
+  tagName: text('tag_name').notNull(),
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  contentType: text('content_type').notNull(),
+  contentSlug: text('content_slug').notNull(),
+  publishedRevisionId: text('published_revision_id'),
+  publishedAt: text('published_at'),
+});
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  role: text('role').notNull().default('admin'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+});

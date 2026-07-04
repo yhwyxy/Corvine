@@ -1,0 +1,99 @@
+import type { ContentItem, ContentBlock } from './types.ts'
+
+const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/**
+ * 格式化单个 ISO 日期字符串
+ */
+export function formatDate(isoDate: string): string {
+  return dateFormatter.format(new Date(isoDate))
+}
+
+/**
+ * 格式化内容日期（优先发布时间）
+ */
+export function formatContentDate(content: ContentItem): string {
+  return formatDate(content.publishedAt ?? content.updatedAt)
+}
+
+/**
+ * 获取内容类型的显示标签
+ */
+export function getTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    post: '长文',
+    knowledge: '知识',
+    dynamic: '动态',
+  }
+  return labels[type] ?? type
+}
+
+/**
+ * 获取内容类型的样式标识
+ */
+export function getTypeTone(type: string): string {
+  const tones: Record<string, string> = {
+    post: 'blog',
+    knowledge: 'knowledge',
+    dynamic: 'dynamic',
+  }
+  return tones[type] ?? type
+}
+
+/**
+ * 转义 HTML 特殊字符，所有进入 HTML 字符串的动态值都必须经过它
+ */
+export function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function headingId(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\w一-鿿]+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+function headingLevel(level: unknown): 2 | 3 | 4 {
+  return level === 2 || level === 3 || level === 4 ? level : 2
+}
+
+/**
+ * 将内容块数组转换为 HTML 字符串
+ */
+export function renderBodyToHtml(body: ContentBlock[]): string {
+  return body
+    .map((block) => {
+      switch (block.type) {
+        case 'heading': {
+          const level = headingLevel(block.level)
+          return `<h${level} id="${escapeHtml(headingId(block.text))}">${escapeHtml(block.text)}</h${level}>`
+        }
+        case 'paragraph':
+          return `<p>${escapeHtml(block.text)}</p>`
+        case 'code':
+          return `<pre><code class="language-${escapeHtml(block.lang ?? '')}">${escapeHtml(block.text)}</code></pre>`
+        case 'list':
+          return `<ul>${block.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+        case 'callout':
+          return `<blockquote class="callout callout-${escapeHtml(block.variant ?? 'info')}">${escapeHtml(block.text)}</blockquote>`
+        case 'image':
+          return `<figure><img src="${escapeHtml(block.url)}" alt="${escapeHtml(block.alt ?? '')}" loading="lazy" decoding="async" />${block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ''}</figure>`
+        case 'quote':
+          return `<blockquote>${escapeHtml(block.text)}</blockquote>`
+        default:
+          // 数据库来源的块类型可能超出当前联合类型，运行时静默跳过
+          return ''
+      }
+    })
+    .join('\n')
+}

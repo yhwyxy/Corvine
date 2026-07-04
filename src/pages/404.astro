@@ -1,0 +1,60 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro'
+import { applyHeaders, privateCacheHeaders } from '../lib/http/cache.ts'
+
+applyHeaders(Astro.response, privateCacheHeaders())
+---
+
+<SiteLayout
+  activeSection="home"
+  title="页面未找到"
+  description="这个页面不存在，或尚未公开。"
+  noindex
+>
+  <section class="not-found">
+    <p class="not-found__eyebrow">404</p>
+    <h1 class="not-found__title">页面未找到</h1>
+    <p class="not-found__description">这个页面不存在，或尚未公开。</p>
+    <a class="not-found__link" href="/#content">返回索引</a>
+  </section>
+</SiteLayout>
+
+<style>
+  .not-found {
+    max-width: 32rem;
+  }
+
+  .not-found__eyebrow {
+    margin-bottom: 0.75rem;
+    color: var(--color-primary);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  .not-found__title {
+    margin-bottom: 0.75rem;
+    color: var(--color-text);
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .not-found__description {
+    margin-bottom: 1.5rem;
+    color: var(--color-text-secondary);
+    line-height: 1.7;
+  }
+
+  .not-found__link {
+    display: inline-flex;
+    align-items: center;
+    color: var(--color-primary);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .not-found__link:hover {
+    color: var(--color-accent);
+  }
+</style>

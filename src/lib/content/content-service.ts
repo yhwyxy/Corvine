@@ -1,0 +1,327 @@
+import { desc, eq } from 'drizzle-orm';
+import type { ContentDatabase } from '../db/client.ts';
+import * as schema from '../db/schema.ts';
+import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
+import { createPublicTagIndexEntries } from './tags.ts';
+import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
+
+export interface ContentServiceOptions {
+  now?: () => Date;
+  createId?: (prefix: string) => string;
+}
+
+export interface CreateDraftInput {
+  type: PublicContentType;
+  slug: string;
+  title: string;
+  excerpt: string;
+  readingMinutes: number;
+  tags: string[];
+  body: ContentBlock[];
+  subtitle?: string;
+  category?: string;
+  series?: string;
+  location?: string;
+}
+
+export interface UpdateDraftInput {
+  title?: string;
+  excerpt?: string;
+  readingMinutes?: number;
+  tags?: string[];
+  body?: ContentBlock[];
+  subtitle?: string;
+  category?: string;
+  series?: string;
+  location?: string;
+}
+
+export interface PublishOptions {
+  slug?: string;
+}
+
+export interface ContentRevision {
+  id: string;
+  contentId: string;
+  revisionNo: number;
+  slug: string;
+  title: string;
+  excerpt: string;
+  body: ContentBlock[];
+  readingMinutes: number;
+  tags: string[];
+  reason: 'publish' | 'manual_save' | 'ai_rewrite' | 'restore';
+  createdAt: string;
+}
+
+export interface ContentRedirect {
+  fromPath: string;
+  toPath: string;
+  status: number;
+}
+
+export function createContentService(
+  database: ContentDatabase,
+  options: ContentServiceOptions = {},
+) {
+  const now = options.now ?? (() => new Date());
+  const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
+
+  return {
+    async createDraft(input: CreateDraftInput): Promise<ContentItem> {
+      const timestamp = now().toISOString();
+      const draft: typeof schema.contentItems.$inferInsert = {
+        id: createId('content'),
+        type: input.type,
+        slug: input.slug,
+        title: input.title,
+        subtitle: input.subtitle,
+        status: 'draft',
+        visibility: 'private',
+        listed: false,
+        publishedRevisionId: undefined,
+        updatedAt: timestamp,
+        excerpt: input.excerpt,
+        readingMinutes: input.readingMinutes,
+        tagsJson: JSON.stringify(input.tags),
+        bodyJson: JSON.stringify(input.body),
+        category: input.category,
+        series: input.series,
+        location: input.location,
+      };
+
+      await database.db.insert(schema.contentItems).values(draft);
+      return contentItemFromRow(draft);
+    },
+
+    async updateDraft(id: string, input: UpdateDraftInput): Promise<ContentItem> {
+      const existing = await getRequiredContent(database, id);
+      const update = {
+        title: input.title ?? existing.title,
+        subtitle: input.subtitle ?? existing.subtitle,
+        updatedAt: now().toISOString(),
+        excerpt: input.excerpt ?? existing.excerpt,
+        readingMinutes: input.readingMinutes ?? existing.readingMinutes,
+        tagsJson: JSON.stringify(input.tags ?? JSON.parse(existing.tagsJson)),
+        bodyJson: JSON.stringify(input.body ?? JSON.parse(existing.bodyJson)),
+        category: input.category ?? existing.category,
+        series: input.series ?? existing.series,
+        location: input.location ?? existing.location,
+      };
+
+      await database.db
+        .update(schema.contentItems)
+        .set(update)
+        .where(eq(schema.contentItems.id, id));
+
+      return contentItemFromRow({ ...existing, ...update });
+    },
+
+    async publishContent(id: string, publishOptions: PublishOptions = {}) {
+      const existing = await getRequiredContent(database, id);
+      const oldPath =
+        existing.status === 'published' ? getPublicPath(existing.type as PublicContentType, existing.slug) : undefined;
+      const slug = publishOptions.slug ?? existing.slug;
+      const timestamp = now().toISOString();
+      const revisionNo = await nextRevisionNo(database, id);
+      const revision = {
+        id: createId(`revision-${id}-${revisionNo}`),
+        contentId: id,
+        revisionNo,
+        slug,
+        title: existing.title,
+        contentMd: serializeContentBlocksToMarkdown(JSON.parse(existing.bodyJson) as ContentBlock[]),
+        bodyJson: existing.bodyJson,
+        excerpt: existing.excerpt,
+        readingMinutes: existing.readingMinutes,
+        tagsJson: existing.tagsJson,
+        reason: 'publish',
+        createdAt: timestamp,
+      } satisfies typeof schema.contentRevisions.$inferInsert;
+      const newPath = getPublicPath(existing.type as PublicContentType, slug);
+
+      await database.db.insert(schema.contentRevisions).values(revision);
+      await database.db
+        .update(schema.contentItems)
+        .set({
+          slug,
+          status: 'published',
+          visibility: 'public',
+          listed: true,
+          publishedRevisionId: revision.id,
+          publishedAt: existing.publishedAt ?? timestamp,
+          updatedAt: timestamp,
+        })
+        .where(eq(schema.contentItems.id, id));
+
+      await refreshPublicTagIndex(database, {
+        contentId: id,
+        contentType: existing.type,
+        contentSlug: slug,
+        publishedRevisionId: revision.id,
+        publishedAt: existing.publishedAt ?? timestamp,
+        tags: JSON.parse(revision.tagsJson) as string[],
+      });
+
+      if (oldPath && oldPath !== newPath) {
+        await database.db
+          .insert(schema.contentRedirects)
+          .values({
+            id: createId(`redirect-${id}-${revisionNo}`),
+            contentId: id,
+            fromPath: oldPath,
+            toPath: newPath,
+            status: 301,
+            createdAt: timestamp,
+          })
+          .onConflictDoUpdate({
+            target: schema.contentRedirects.fromPath,
+            set: {
+              toPath: newPath,
+              status: 301,
+              createdAt: timestamp,
+            },
+          });
+      }
+
+      return {
+        ...contentItemFromRow(existing),
+        slug,
+        status: 'published' as const,
+        visibility: 'public' as const,
+        listed: true,
+        publishedRevisionId: revision.id,
+        publishedAt: existing.publishedAt ?? timestamp,
+        updatedAt: timestamp,
+      };
+    },
+
+    async listRevisions(contentId: string): Promise<ContentRevision[]> {
+      const rows = await database.db
+        .select()
+        .from(schema.contentRevisions)
+        .where(eq(schema.contentRevisions.contentId, contentId))
+        .orderBy(desc(schema.contentRevisions.revisionNo));
+
+      return rows.map((row) => ({
+        id: row.id,
+        contentId: row.contentId,
+        revisionNo: row.revisionNo,
+        slug: row.slug,
+        title: row.title,
+        excerpt: row.excerpt,
+        body: JSON.parse(row.bodyJson) as ContentBlock[],
+        readingMinutes: row.readingMinutes,
+        tags: JSON.parse(row.tagsJson) as string[],
+        reason: row.reason as ContentRevision['reason'],
+        createdAt: row.createdAt,
+      }));
+    },
+
+    async resolveRedirect(path: string): Promise<ContentRedirect | undefined> {
+      const row = await database.db.query.contentRedirects.findFirst({
+        where: eq(schema.contentRedirects.fromPath, path),
+      });
+
+      if (!row) {
+        return undefined;
+      }
+
+      return {
+        fromPath: row.fromPath,
+        toPath: row.toPath,
+        status: row.status,
+      };
+    },
+  };
+}
+
+async function refreshPublicTagIndex(
+  database: ContentDatabase,
+  input: {
+    contentId: string;
+    contentType: string;
+    contentSlug: string;
+    publishedRevisionId: string;
+    publishedAt: string;
+    tags: string[];
+  },
+): Promise<void> {
+  await database.db
+    .delete(schema.publicTagIndex)
+    .where(eq(schema.publicTagIndex.contentId, input.contentId));
+
+  const entries = createPublicTagIndexEntries(input).map((entry) => ({
+    id: `${entry.contentId}:${entry.tagSlug}`,
+    tagSlug: entry.tagSlug,
+    tagName: entry.tagName,
+    contentId: entry.contentId,
+    contentType: entry.contentType,
+    contentSlug: entry.contentSlug,
+    publishedRevisionId: entry.publishedRevisionId,
+    publishedAt: entry.publishedAt,
+  }));
+
+  if (entries.length === 0) {
+    return;
+  }
+
+  await database.db.insert(schema.publicTagIndex).values(entries);
+}
+
+async function getRequiredContent(database: ContentDatabase, id: string) {
+  const content = await database.db.query.contentItems.findFirst({
+    where: eq(schema.contentItems.id, id),
+  });
+
+  if (!content) {
+    throw new Error(`Content not found: ${id}`);
+  }
+
+  return content;
+}
+
+async function nextRevisionNo(database: ContentDatabase, contentId: string): Promise<number> {
+  const latest = await database.db
+    .select({ revisionNo: schema.contentRevisions.revisionNo })
+    .from(schema.contentRevisions)
+    .where(eq(schema.contentRevisions.contentId, contentId))
+    .orderBy(desc(schema.contentRevisions.revisionNo))
+    .limit(1);
+
+  return (latest[0]?.revisionNo ?? 0) + 1;
+}
+
+function contentItemFromRow(row: typeof schema.contentItems.$inferInsert): ContentItem {
+  return {
+    id: row.id,
+    type: row.type as PublicContentType,
+    slug: row.slug,
+    title: row.title,
+    subtitle: row.subtitle ?? undefined,
+    status: row.status as ContentItem['status'],
+    visibility: row.visibility as ContentItem['visibility'],
+    listed: row.listed ?? false,
+    publishedRevisionId: row.publishedRevisionId ?? undefined,
+    publishedAt: row.publishedAt ?? undefined,
+    updatedAt: row.updatedAt,
+    excerpt: row.excerpt,
+    readingMinutes: row.readingMinutes,
+    tags: JSON.parse(row.tagsJson) as string[],
+    body: JSON.parse(row.bodyJson) as ContentBlock[],
+    category: row.category ?? undefined,
+    series: row.series ?? undefined,
+    location: row.location ?? undefined,
+  };
+}
+
+function getPublicPath(type: PublicContentType, slug: string): string {
+  switch (type) {
+    case 'post':
+      return `/blog/${slug}/`;
+    case 'knowledge':
+      return `/kb/p/${slug}/`;
+    case 'dynamic':
+      return `/dynamics/${slug}/`;
+  }
+}

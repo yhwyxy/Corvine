@@ -1,0 +1,107 @@
+---
+import ContentBody from './ContentBody.astro'
+import { formatContentDate, formatDate, getTypeLabel, getTypeTone } from '../lib/content/format.ts'
+import type { ContentItem } from '../lib/content/types.ts'
+
+interface Props {
+  content: ContentItem
+  backHref: string
+  backLabel: string
+  showExcerpt?: boolean
+}
+
+const { content, backHref, backLabel, showExcerpt = true } = Astro.props
+const publishedDate = content.publishedAt ?? content.updatedAt
+const formattedDate = formatContentDate(content)
+const updatedDate =
+  content.updatedAt !== publishedDate ? formatDate(content.updatedAt) : undefined
+const typeLabel = getTypeLabel(content.type)
+const typeTone = getTypeTone(content.type)
+---
+
+<article class="article-detail">
+  <header class="article-header">
+    <a href={backHref} class="back-link">{backLabel}</a>
+
+    <div class="article-meta">
+      <span class={`type-badge type-badge--${typeTone}`}>{typeLabel}</span>
+      <time datetime={publishedDate}>{formattedDate}</time>
+      {updatedDate && <span class="update-info">(更新于 {updatedDate})</span>}
+    </div>
+
+    <h1 class="article-title">{content.title}</h1>
+    {showExcerpt && <p class="article-excerpt">{content.excerpt}</p>}
+
+    {content.tags.length > 0 && (
+      <div class="article-tags">
+        {content.tags.map((tag) => (
+          <span class="tag-pill">{tag}</span>
+        ))}
+      </div>
+    )}
+  </header>
+
+  <ContentBody blocks={content.body} />
+</article>
+
+<style>
+  .article-header {
+    margin-bottom: 2.5rem;
+  }
+
+  .back-link {
+    display: inline-block;
+    margin-bottom: 1.5rem;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    text-decoration: none;
+    transition: color 180ms ease-out;
+  }
+
+  .back-link:hover {
+    color: var(--color-primary);
+  }
+
+  .article-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .update-info {
+    font-size: 0.8125rem;
+    opacity: 0.8;
+  }
+
+  .article-title {
+    margin-bottom: 0.75rem;
+    color: var(--color-text);
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  @media (min-width: 1024px) {
+    .article-title {
+      font-size: 2rem;
+    }
+  }
+
+  .article-excerpt {
+    margin-bottom: 1rem;
+    color: var(--color-text-secondary);
+    font-size: 1rem;
+    line-height: 1.7;
+  }
+
+  .article-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+</style>

@@ -1,0 +1,33 @@
+import type { APIRoute } from 'astro';
+import { createContentService } from '../../../../../lib/content/content-service.ts';
+import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
+import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
+import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
+
+export const POST: APIRoute = async ({ cookies, params, request }) => {
+  const session = await requireAdminSession(cookies);
+
+  if (!session) {
+    return Response.json({ error: 'Not authenticated' }, {
+      status: 401,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  if (!params.id) {
+    return Response.json({ error: 'Content id is required' }, {
+      status: 400,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const service = createContentService(await getContentDatabase());
+  const content = await service.publishContent(params.id, {
+    slug: typeof body.slug === 'string' ? body.slug : undefined,
+  });
+
+  return Response.json({ content }, {
+    headers: privateCacheHeaders(),
+  });
+};

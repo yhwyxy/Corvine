@@ -1,0 +1,142 @@
+---
+import ContentDetail from '../../components/ContentDetail.astro'
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { createContentShareService } from '../../lib/content/share-service.ts'
+import { getContentDatabase } from '../../lib/db/runtime.ts'
+import {
+  applyHeaders,
+  privateCacheHeaders,
+  sharePageCacheHeaders,
+} from '../../lib/http/cache.ts'
+
+const { shareCode } = Astro.params
+const code = shareCode ?? ''
+const shareService = createContentShareService(await getContentDatabase())
+const share = await shareService.getActiveShare(code)
+let access = undefined
+let passwordError = false
+
+if (!share) {
+  return Astro.redirect('/404')
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  const password = String(form.get('password') ?? '')
+  access = await shareService.verifyShareAccess({ shareCode: code, password })
+  passwordError = !access
+} else if (!share.passwordProtected) {
+  access = await shareService.verifyShareAccess({ shareCode: code })
+}
+
+if (!share.passwordProtected && !access) {
+  return Astro.redirect('/404')
+}
+
+if (share.passwordProtected) {
+  applyHeaders(Astro.response, privateCacheHeaders())
+} else if (access) {
+  applyHeaders(Astro.response, sharePageCacheHeaders({
+    shareCode: code,
+    contentId: access.content.id,
+  }))
+}
+
+const content = access?.content
+const title = content?.title ?? '受保护分享'
+const description = content?.excerpt ?? '此分享需要密码访问。'
+---
+
+<SiteLayout title={title} description={description} noindex={true}>
+  {content ? (
+    <ContentDetail content={content} backHref="/" backLabel="← 返回首页" />
+  ) : (
+    <section class="share-gate" aria-labelledby="share-gate-title">
+      <p class="share-eyebrow">Private Share</p>
+      <h1 id="share-gate-title">受保护分享</h1>
+      <form method="post" class="share-form">
+        <label for="password">访问密码</label>
+        <div class="share-form-row">
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+          <button type="submit">进入</button>
+        </div>
+        {passwordError && <p class="share-error" role="alert">密码不正确或分享已失效。</p>}
+      </form>
+    </section>
+  )}
+</SiteLayout>
+
+<style>
+  .share-gate {
+    max-width: 28rem;
+    padding: 4rem 0;
+  }
+
+  .share-eyebrow {
+    margin-bottom: 0.5rem;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+    text-transform: uppercase;
+  }
+
+  .share-gate h1 {
+    margin-bottom: 1.5rem;
+    color: var(--color-text);
+    font-size: 1.75rem;
+    line-height: 1.3;
+  }
+
+  .share-form {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .share-form label {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+  }
+
+  .share-form-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+  }
+
+  .share-form input {
+    min-width: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    padding: 0.7rem 0.8rem;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+  }
+
+  .share-form button {
+    border: 1px solid var(--color-primary);
+    border-radius: 6px;
+    padding: 0.7rem 1rem;
+    background: var(--color-primary);
+    color: white;
+    font: inherit;
+    font-weight: 600;
+  }
+
+  .share-error {
+    color: var(--color-danger, #b42318);
+    font-size: 0.875rem;
+  }
+
+  @media (max-width: 520px) {
+    .share-form-row {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

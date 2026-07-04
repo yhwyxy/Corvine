@@ -1,0 +1,185 @@
+---
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { getPublicPath } from '../../lib/content/policy'
+import { formatContentDate, getTypeLabel, getTypeTone } from '../../lib/content/format'
+import { getContentRepository } from '../../lib/db/runtime.ts'
+import { applyHeaders, publicListCacheHeaders } from '../../lib/http/cache.ts'
+
+const repository = await getContentRepository()
+const dynamics = await repository.listContent('dynamic')
+
+applyHeaders(Astro.response, publicListCacheHeaders({
+  tags: ['content-type:dynamic'],
+}))
+---
+
+<SiteLayout activeSection="dynamics" title="动态" description="轻量的想法、笔记和日常记录。">
+  <section class="content-section">
+    <div class="page-header">
+      <h1 class="page-title">动态</h1>
+      <p class="page-description">轻量的想法、笔记和日常记录。</p>
+    </div>
+
+    {dynamics.length === 0 && (
+      <div class="empty-state">
+        <p>暂无动态。</p>
+      </div>
+    )}
+
+    <div class="dynamics-list">
+      {dynamics.map((item) => (
+        <a href={getPublicPath(item)} class="dynamic-card">
+          <div class="dynamic-header">
+            <span class={`type-tag type-tag--${getTypeTone(item.type)}`}>
+              {getTypeLabel(item.type)}
+            </span>
+            <time class="dynamic-time" datetime={item.publishedAt}>
+              {formatContentDate(item)}
+            </time>
+          </div>
+          <h2 class="dynamic-title">{item.title}</h2>
+          <p class="dynamic-content">{item.excerpt}</p>
+          {item.tags.length > 0 && (
+            <div class="dynamic-tags">
+              {item.tags.map((tag) => (
+                <span class="tag-pill">{tag}</span>
+              ))}
+            </div>
+          )}
+        </a>
+      ))}
+    </div>
+  </section>
+</SiteLayout>
+
+<style>
+  .page-header {
+    margin-bottom: 2rem;
+  }
+
+  .page-title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--color-text);
+    margin-bottom: 0.5rem;
+  }
+
+  .page-description {
+    font-size: 0.9375rem;
+    color: var(--color-text-secondary);
+  }
+
+  .empty-state {
+    padding: 3rem 0;
+    text-align: center;
+    color: var(--color-text-muted);
+    font-style: italic;
+  }
+
+  .dynamics-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .dynamic-card {
+    display: block;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background-color: var(--color-surface-raised);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .dynamic-card:hover {
+    border-color: oklch(75% 0.03 8);
+    box-shadow: 0 2px 8px oklch(20% 0.01 60 / 0.06);
+    color: inherit;
+  }
+
+  .dynamic-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .type-tag {
+    display: inline-block;
+    padding: 0.05rem 0.375rem;
+    border: 1px dashed oklch(60% 0.03 60 / 0.35);
+    border-radius: 2px 5px 5px 2px;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+  }
+
+  .type-tag--blog {
+    background-color: oklch(50% 0.2 8 / 0.1);
+    color: var(--color-primary);
+  }
+
+  .type-tag--knowledge {
+    background-color: oklch(50% 0.15 155 / 0.08);
+    color: oklch(40% 0.12 155);
+  }
+
+  .type-tag--dynamic {
+    background-color: oklch(50% 0.12 250 / 0.08);
+    color: oklch(40% 0.1 250);
+  }
+
+  .dynamic-time {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dynamic-title {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--color-text);
+    margin-bottom: 0.5rem;
+    line-height: 1.5;
+    transition: color 180ms ease-out;
+  }
+
+  .dynamic-card:hover .dynamic-title {
+    color: var(--color-primary);
+  }
+
+  .dynamic-content {
+    font-size: 0.875rem;
+    line-height: 1.7;
+    color: var(--color-text-secondary);
+  }
+
+  .dynamic-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+
+  .tag-pill {
+    display: inline-block;
+    padding: 0.1rem 0.45rem;
+    border: 1px dashed oklch(60% 0.03 60 / 0.35);
+    border-radius: 2px 6px 6px 2px;
+    background-color: oklch(50% 0.2 8 / 0.08);
+    color: var(--color-text-secondary);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    transition: all 180ms ease-out;
+  }
+
+  .tag-pill:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    background-color: oklch(50% 0.2 8 / 0.12);
+  }
+</style>

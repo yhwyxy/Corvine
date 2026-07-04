@@ -1,0 +1,36 @@
+---
+import { formatContentDate, getTypeLabel, getTypeTone } from '../lib/content/format.ts'
+import { getPublicPath } from '../lib/content/policy.ts'
+import type { ContentItem } from '../lib/content/types.ts'
+
+interface Props {
+  content: ContentItem
+  compact?: boolean
+}
+
+const { content, compact = false } = Astro.props
+const { type, title, excerpt, publishedAt, tags } = content
+const href = getPublicPath(content)
+const dateLabel = formatContentDate(content)
+const typeLabel = getTypeLabel(type)
+const typeTone = getTypeTone(type)
+---
+
+<a class="content-card" href={href}>
+  <div class="flex items-center gap-2 mb-2">
+    <span class={`type-badge type-badge--${typeTone}`}>{typeLabel}</span>
+    <time class="text-xs text-muted" datetime={publishedAt}>{dateLabel}</time>
+  </div>
+
+  <h3 class="content-card__title">{title}</h3>
+
+  {!compact && excerpt && <p class="content-card__excerpt">{excerpt}</p>}
+
+  {!compact && tags.length > 0 && (
+    <div class="flex flex-wrap gap-1.5 mt-3">
+      {tags.map((tag) => (
+        <span class="tag-pill">{tag}</span>
+      ))}
+    </div>
+  )}
+</a>

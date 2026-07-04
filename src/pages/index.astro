@@ -1,0 +1,240 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro'
+import { getPublicPath } from '../lib/content/policy'
+import { formatContentDate, getTypeLabel, getTypeTone } from '../lib/content/format'
+import { getContentRepository } from '../lib/db/runtime.ts'
+import { applyHeaders, publicListCacheHeaders } from '../lib/http/cache.ts'
+
+const repository = await getContentRepository()
+const [blogPosts, knowledgeItems, dynamicItems] = await Promise.all([
+  repository.listContent('post'),
+  repository.listContent('knowledge'),
+  repository.listContent('dynamic'),
+])
+
+applyHeaders(Astro.response, publicListCacheHeaders({
+  tags: ['home', 'content-type:post', 'content-type:knowledge', 'content-type:dynamic'],
+}))
+
+// 按类型分组
+const contentGroups = [
+  { type: 'post' as const, label: '长文', items: blogPosts },
+  { type: 'knowledge' as const, label: '知识', items: knowledgeItems },
+  { type: 'dynamic' as const, label: '动态', items: dynamicItems },
+].filter(group => group.items.length > 0)
+---
+
+<SiteLayout activeSection="home">
+  {/* 文章索引区域 */}
+  <section id="content" class="content-section">
+    {/* 统计信息 */}
+    <div class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-count">{blogPosts.length}</span>
+        <span class="stat-label">长文</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-count">{knowledgeItems.length}</span>
+        <span class="stat-label">知识</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-count">{dynamicItems.length}</span>
+        <span class="stat-label">动态</span>
+      </div>
+    </div>
+
+    {/* 内容列表 */}
+    {contentGroups.map((group) => (
+      <section class="content-group">
+        <div class="decorative-line" aria-hidden="true" />
+        <h2 class="group-title">{group.label}</h2>
+        <ul class="article-list">
+          {group.items.map((item) => (
+            <li class="article-item">
+              <h3 class="article-heading">
+                <a href={getPublicPath(item)} class="article-link">
+                  {item.title}
+                </a>
+              </h3>
+              <div class="article-meta">
+                <time datetime={item.publishedAt}>
+                  {formatContentDate(item)}
+                </time>
+                <span class="meta-separator">·</span>
+                <span class={`type-tag type-tag--${getTypeTone(item.type)}`}>
+                  {getTypeLabel(item.type)}
+                </span>
+              </div>
+              <p class="article-excerpt">{item.excerpt}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </section>
+</SiteLayout>
+
+<style>
+  /* ── 统计栏 ── */
+  .stats-bar {
+    display: flex;
+    gap: 2rem;
+    margin-bottom: 2.5rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .stat-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .stat-count {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--color-primary);
+    line-height: 1;
+  }
+
+  .stat-label {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+  }
+
+  /* ── 内容分组 ── */
+  .content-group {
+    margin-bottom: 2.5rem;
+  }
+
+  .group-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+    text-transform: uppercase;
+    margin-bottom: 1.25rem;
+  }
+
+  /* ── 文章列表 ── */
+  .article-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .article-item {
+    margin-bottom: 1.75rem;
+  }
+
+  @media (min-width: 1024px) {
+    .article-item {
+      margin-bottom: 2rem;
+    }
+  }
+
+  .article-heading {
+    display: inline;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  @media (min-width: 1024px) {
+    .article-heading {
+      font-size: 1.125rem;
+      font-weight: 600;
+    }
+  }
+
+  .article-link {
+    color: var(--color-text);
+    text-decoration: none;
+    transition: color 180ms ease-out;
+    position: relative;
+    display: inline;
+  }
+
+  .article-link::after {
+    content: "";
+    position: absolute;
+    left: -0.05em;
+    right: -0.05em;
+    bottom: 0.05em;
+    height: 0.42em;
+    background-color: var(--color-highlight);
+    z-index: -1;
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    border-radius: 1px;
+  }
+
+  .article-link:hover {
+    color: var(--color-primary);
+  }
+
+  .article-link:hover::after {
+    opacity: 1;
+  }
+
+  .article-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 1024px) {
+    .article-meta {
+      display: inline;
+      margin-left: 0.75rem;
+      font-size: 0.875rem;
+    }
+  }
+
+  .meta-separator {
+    opacity: 0.5;
+  }
+
+  .type-tag {
+    display: inline-block;
+    padding: 0.05rem 0.375rem;
+    border: 1px dashed oklch(60% 0.03 60 / 0.35);
+    border-radius: 2px 5px 5px 2px;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+  }
+
+  .type-tag--blog {
+    background-color: oklch(50% 0.2 8 / 0.1);
+    color: var(--color-primary);
+  }
+
+  .type-tag--knowledge {
+    background-color: oklch(50% 0.15 155 / 0.08);
+    color: oklch(40% 0.12 155);
+  }
+
+  .type-tag--dynamic {
+    background-color: oklch(50% 0.12 250 / 0.08);
+    color: oklch(40% 0.1 250);
+  }
+
+  .article-excerpt {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.7;
+    color: var(--color-text-secondary);
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .article-excerpt {
+      display: block;
+    }
+  }
+</style>

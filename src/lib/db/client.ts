@@ -1,0 +1,282 @@
+import { createClient, type Client } from '@libsql/client';
+import { sql } from 'drizzle-orm';
+import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { contentItems as seedItems, contentShares as seedShares } from '../content/seed.ts';
+import { createPublicTagIndexEntries } from '../content/tags.ts';
+import * as schema from './schema.ts';
+
+export interface ContentDatabase {
+  client: Client;
+  db: LibSQLDatabase<typeof schema>;
+}
+
+export interface ContentDatabaseOptions {
+  url?: string;
+  authToken?: string;
+}
+
+const localDatabasePath = './.data/corvine.sqlite';
+
+export function createContentDatabase(options: ContentDatabaseOptions = {}): ContentDatabase {
+  const url = options.url ?? process.env.TURSO_DATABASE_URL ?? `file:${localDatabasePath}`;
+  const authToken = options.authToken ?? process.env.TURSO_AUTH_TOKEN;
+
+  if (url.startsWith('file:') && url !== 'file::memory:') {
+    mkdirSync(dirname(url.slice('file:'.length)), { recursive: true });
+  }
+
+  const client = createClient({
+    url,
+    authToken,
+  });
+
+  return {
+    client,
+    db: drizzle(client, { schema }),
+  };
+}
+
+export async function migrateContentDatabase(database: ContentDatabase): Promise<void> {
+  await database.client.batch(
+    [
+      `CREATE TABLE IF NOT EXISTS content_items (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT,
+        status TEXT NOT NULL,
+        visibility TEXT NOT NULL,
+        listed INTEGER NOT NULL DEFAULT 0,
+        published_revision_id TEXT,
+        published_at TEXT,
+        updated_at TEXT NOT NULL,
+        excerpt TEXT NOT NULL,
+        reading_minutes INTEGER NOT NULL,
+        tags_json TEXT NOT NULL,
+        body_json TEXT NOT NULL,
+        category TEXT,
+        series TEXT,
+        location TEXT
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS content_items_type_slug_idx
+        ON content_items(type, slug)`,
+      `CREATE TABLE IF NOT EXISTS content_revisions (
+        id TEXT PRIMARY KEY,
+        content_id TEXT NOT NULL REFERENCES content_items(id),
+        revision_no INTEGER NOT NULL,
+        slug TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content_md TEXT NOT NULL,
+        body_json TEXT NOT NULL,
+        excerpt TEXT NOT NULL,
+        reading_minutes INTEGER NOT NULL,
+        tags_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS content_revisions_content_revision_idx
+        ON content_revisions(content_id, revision_no)`,
+      `CREATE TABLE IF NOT EXISTS content_redirects (
+        id TEXT PRIMARY KEY,
+        content_id TEXT REFERENCES content_items(id),
+        from_path TEXT NOT NULL UNIQUE,
+        to_path TEXT NOT NULL,
+        status INTEGER NOT NULL DEFAULT 301,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS content_shares (
+        id TEXT PRIMARY KEY,
+        content_id TEXT NOT NULL REFERENCES content_items(id),
+        share_code TEXT NOT NULL UNIQUE,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        listed INTEGER NOT NULL DEFAULT 0,
+        password_protected INTEGER NOT NULL DEFAULT 0,
+        password_hash TEXT,
+        expires_at TEXT,
+        revoked_at TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS public_tag_index (
+        id TEXT PRIMARY KEY,
+        tag_slug TEXT NOT NULL,
+        tag_name TEXT NOT NULL,
+        content_id TEXT NOT NULL REFERENCES content_items(id),
+        content_type TEXT NOT NULL,
+        content_slug TEXT NOT NULL,
+        published_revision_id TEXT,
+        published_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS public_tag_index_tag_slug_idx
+        ON public_tag_index(tag_slug)`,
+      `CREATE INDEX IF NOT EXISTS public_tag_index_content_id_idx
+        ON public_tag_index(content_id)`,
+      `CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+    ],
+    'write',
+  );
+
+  await executeIgnoringDuplicateColumn(
+    database,
+    'ALTER TABLE content_items ADD COLUMN published_revision_id TEXT',
+  );
+
+  await rebuildPublicTagIndex(database);
+}
+
+export async function seedContentDatabase(database: ContentDatabase): Promise<void> {
+  await database.db
+    .insert(schema.contentItems)
+    .values(
+      seedItems.map((item) => ({
+        id: item.id,
+        type: item.type,
+        slug: item.slug,
+        title: item.title,
+        subtitle: item.subtitle,
+        status: item.status,
+        visibility: item.visibility,
+        listed: item.listed,
+        publishedRevisionId: undefined,
+        publishedAt: item.publishedAt,
+        updatedAt: item.updatedAt,
+        excerpt: item.excerpt,
+        readingMinutes: item.readingMinutes,
+        tagsJson: JSON.stringify(item.tags),
+        bodyJson: JSON.stringify(item.body),
+        category: item.category,
+        series: item.series,
+        location: item.location,
+      })),
+    )
+    .onConflictDoNothing();
+
+  const publicTagEntries = seedItems
+    .filter(
+      (item) =>
+        item.status === 'published' &&
+        item.visibility === 'public' &&
+        item.listed,
+    )
+    .flatMap((item) =>
+      createPublicTagIndexEntries({
+        contentId: item.id,
+        contentType: item.type,
+        contentSlug: item.slug,
+        publishedRevisionId: item.publishedRevisionId,
+        publishedAt: item.publishedAt,
+        tags: item.tags,
+      }).map((entry) => ({
+        id: `${entry.contentId}:${entry.tagSlug}`,
+        tagSlug: entry.tagSlug,
+        tagName: entry.tagName,
+        contentId: entry.contentId,
+        contentType: entry.contentType,
+        contentSlug: entry.contentSlug,
+        publishedRevisionId: entry.publishedRevisionId,
+        publishedAt: entry.publishedAt,
+      })),
+    );
+
+  if (publicTagEntries.length > 0) {
+    await database.db
+      .insert(schema.publicTagIndex)
+      .values(publicTagEntries)
+      .onConflictDoNothing();
+  }
+
+  await database.db
+    .insert(schema.contentShares)
+    .values(
+      seedShares.map((share) => ({
+        id: share.id,
+        contentId: share.contentId,
+        shareCode: share.shareCode,
+        enabled: share.enabled,
+        listed: share.listed,
+        passwordProtected: share.passwordProtected,
+        expiresAt: share.expiresAt,
+        revokedAt: share.revokedAt,
+      })),
+    )
+    .onConflictDoNothing();
+}
+
+async function executeIgnoringDuplicateColumn(
+  database: ContentDatabase,
+  statement: string,
+): Promise<void> {
+  try {
+    await database.client.execute(statement);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('duplicate column name')) {
+      return;
+    }
+    throw error;
+  }
+}
+
+async function rebuildPublicTagIndex(database: ContentDatabase): Promise<void> {
+  const contentRows = await database.db
+    .select()
+    .from(schema.contentItems)
+    .where(
+      sql`${schema.contentItems.status} = 'published'
+        AND ${schema.contentItems.visibility} = 'public'
+        AND ${schema.contentItems.listed} = 1`,
+    );
+  const entries = [];
+
+  for (const content of contentRows) {
+    const revision = content.publishedRevisionId
+      ? await database.db.query.contentRevisions.findFirst({
+          where: sql`${schema.contentRevisions.id} = ${content.publishedRevisionId}`,
+        })
+      : undefined;
+    const tags = JSON.parse(revision?.tagsJson ?? content.tagsJson) as string[];
+    const contentSlug = revision?.slug ?? content.slug;
+
+    entries.push(
+      ...createPublicTagIndexEntries({
+        contentId: content.id,
+        contentType: content.type,
+        contentSlug,
+        publishedRevisionId: content.publishedRevisionId ?? undefined,
+        publishedAt: content.publishedAt ?? undefined,
+        tags,
+      }).map((entry) => ({
+        id: `${entry.contentId}:${entry.tagSlug}`,
+        tagSlug: entry.tagSlug,
+        tagName: entry.tagName,
+        contentId: entry.contentId,
+        contentType: entry.contentType,
+        contentSlug: entry.contentSlug,
+        publishedRevisionId: entry.publishedRevisionId,
+        publishedAt: entry.publishedAt,
+      })),
+    );
+  }
+
+  await database.db.delete(schema.publicTagIndex);
+
+  if (entries.length === 0) {
+    return;
+  }
+
+  await database.db.insert(schema.publicTagIndex).values(entries).onConflictDoNothing();
+}

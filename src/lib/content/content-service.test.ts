@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createContentDatabase,
+  migrateContentDatabase,
+} from '../db/client.ts';
+import { createContentRepository } from '../db/content-repository.ts';
+import { createContentService } from './content-service.ts';
+
+async function createServiceFixture() {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+
+  return {
+    database,
+    repository: createContentRepository(database),
+    service: createContentService(database, {
+      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      createId: (prefix) => `${prefix}-fixed`,
+    }),
+  };
+}
+
+test('content service creates private drafts that are hidden from public repository', async () => {
+  const { repository, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'phase-two-draft',
+    title: 'Phase Two Draft',
+    excerpt: 'Draft content should stay private.',
+    readingMinutes: 2,
+    tags: ['draft'],
+    body: [{ type: 'paragraph', text: 'Hidden draft body.' }],
+  });
+
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.visibility, 'private');
+  assert.equal(draft.listed, false);
+  assert.equal(await repository.getContentByTypeAndSlug('post', 'phase-two-draft'), undefined);
+});
+
+test('content service publishes immutable revisions and keeps draft edits out of public reads', async () => {
+  const { repository, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'published-draft',
+    title: 'Published Draft',
+    excerpt: 'Initial public excerpt.',
+    readingMinutes: 3,
+    tags: ['publish'],
+    body: [{ type: 'paragraph', text: 'Initial public body.' }],
+  });
+  const published = await service.publishContent(draft.id);
+  await service.updateDraft(draft.id, {
+    title: 'Edited Private Draft',
+    excerpt: 'Edited excerpt that should not leak.',
+    body: [{ type: 'paragraph', text: 'Edited private body.' }],
+  });
+
+  const publicContent = await repository.getContentByTypeAndSlug('post', 'published-draft');
+  const revisions = await service.listRevisions(draft.id);
+
+  assert.equal(published.publishedRevisionId, revisions[0]?.id);
+  assert.equal(revisions[0]?.reason, 'publish');
+  assert.equal(publicContent?.title, 'Published Draft');
+  assert.equal(publicContent?.excerpt, 'Initial public excerpt.');
+  assert.equal(publicContent?.body[0]?.type, 'paragraph');
+  assert.equal(publicContent?.body[0]?.text, 'Initial public body.');
+});
+
+test('content service stores serialized markdown in published revisions', async () => {
+  const { database, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'markdown-snapshot',
+    title: 'Markdown Snapshot',
+    excerpt: 'Markdown content should be portable.',
+    readingMinutes: 3,
+    tags: ['markdown'],
+    body: [
+      { type: 'heading', level: 3, text: 'Portable Snapshot' },
+      { type: 'list', items: ['Stable *markers*', 'Hash # value'] },
+    ],
+  });
+  await service.publishContent(draft.id);
+
+  const revision = await database.db.query.contentRevisions.findFirst();
+
+  assert.equal(
+    revision?.contentMd,
+    `### Portable Snapshot
+
+- Stable \\*markers\\*
+- Hash \\# value`,
+  );
+});
+
+test('publishing with a new slug records a canonical redirect from the old public path', async () => {
+  const { service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'knowledge',
+    slug: 'old-knowledge-slug',
+    title: 'Stable Knowledge URL',
+    excerpt: 'Stable URL excerpt.',
+    readingMinutes: 4,
+    tags: ['slug'],
+    body: [{ type: 'paragraph', text: 'Knowledge body.' }],
+  });
+  await service.publishContent(draft.id);
+  await service.publishContent(draft.id, { slug: 'new-knowledge-slug' });
+
+  const redirect = await service.resolveRedirect('/kb/p/old-knowledge-slug/');
+
+  assert.deepEqual(redirect, {
+    fromPath: '/kb/p/old-knowledge-slug/',
+    toPath: '/kb/p/new-knowledge-slug/',
+    status: 301,
+  });
+});
+
+test('publishing writes public tag index from the published snapshot only', async () => {
+  const { database, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'tagged-snapshot',
+    title: 'Tagged Snapshot',
+    excerpt: 'Published tags should stay stable.',
+    readingMinutes: 3,
+    tags: ['Public Notes', 'Edge Cache'],
+    body: [{ type: 'paragraph', text: 'Tagged body.' }],
+  });
+
+  await service.publishContent(draft.id);
+  await service.updateDraft(draft.id, {
+    tags: ['Draft Only'],
+  });
+
+  const result = await database.client.execute({
+    sql: `SELECT tag_slug, tag_name, content_slug, content_type
+      FROM public_tag_index
+      WHERE content_id = ?
+      ORDER BY tag_slug`,
+    args: [draft.id],
+  });
+
+  assert.deepEqual(result.rows, [
+    {
+      tag_slug: 'edge-cache',
+      tag_name: 'Edge Cache',
+      content_slug: 'tagged-snapshot',
+      content_type: 'post',
+    },
+    {
+      tag_slug: 'public-notes',
+      tag_name: 'Public Notes',
+      content_slug: 'tagged-snapshot',
+      content_type: 'post',
+    },
+  ]);
+});

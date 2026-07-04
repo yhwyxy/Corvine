@@ -1,0 +1,169 @@
+---
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { formatContentDate } from '../../lib/content/format.ts'
+import { getPublicPath } from '../../lib/content/policy.ts'
+import { getContentRepository } from '../../lib/db/runtime.ts'
+import { applyHeaders, publicListCacheHeaders } from '../../lib/http/cache.ts'
+
+const { tagSlug } = Astro.params
+const slug = tagSlug ?? ''
+const repository = await getContentRepository()
+const tags = await repository.listPublicTags()
+const tag = tags.find((item) => item.slug === slug)
+
+if (!tag) {
+  return Astro.redirect('/404')
+}
+
+const content = await repository.listContentByTag(slug)
+
+applyHeaders(Astro.response, publicListCacheHeaders({
+  tags: [`tag:${tag.slug}`],
+}))
+---
+
+<SiteLayout title={`#${tag.name}`} description={`公开标签 ${tag.name} 下的内容。`}>
+  <section class="content-section">
+    <div class="page-header">
+      <a href="/#content" class="back-link">← 返回索引</a>
+      <h1 class="page-title">#{tag.name}</h1>
+      <p class="page-description">{tag.contentCount} 篇公开内容</p>
+    </div>
+
+    <ul class="article-list">
+      {content.map((item) => (
+        <li class="article-item">
+          <h3 class="article-heading">
+            <a href={getPublicPath(item)} class="article-link">
+              {item.title}
+            </a>
+          </h3>
+          <div class="article-meta">
+            <time datetime={item.publishedAt}>{formatContentDate(item)}</time>
+          </div>
+          <p class="article-excerpt">{item.excerpt}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+</SiteLayout>
+
+<style>
+  .page-header {
+    margin-bottom: 2rem;
+  }
+
+  .back-link {
+    display: inline-block;
+    margin-bottom: 1rem;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    text-decoration: none;
+    transition: color 180ms ease-out;
+  }
+
+  .back-link:hover {
+    color: var(--color-primary);
+  }
+
+  .page-title {
+    margin-bottom: 0.5rem;
+    color: var(--color-text);
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+
+  .page-description {
+    color: var(--color-text-secondary);
+    font-size: 0.9375rem;
+  }
+
+  .article-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .article-item {
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.75rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .article-item:last-child {
+    border-bottom: none;
+  }
+
+  .article-heading {
+    display: inline;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  @media (min-width: 1024px) {
+    .article-heading {
+      font-size: 1.125rem;
+      font-weight: 600;
+    }
+  }
+
+  .article-link {
+    position: relative;
+    display: inline;
+    color: var(--color-text);
+    text-decoration: none;
+    transition: color 180ms ease-out;
+  }
+
+  .article-link::after {
+    position: absolute;
+    right: -0.05em;
+    bottom: 0.05em;
+    left: -0.05em;
+    z-index: -1;
+    height: 0.42em;
+    border-radius: 1px;
+    background-color: var(--color-highlight);
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    content: "";
+  }
+
+  .article-link:hover {
+    color: var(--color-primary);
+  }
+
+  .article-link:hover::after {
+    opacity: 1;
+  }
+
+  .article-meta {
+    margin-top: 0.375rem;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 1024px) {
+    .article-meta {
+      display: inline;
+      margin-left: 0.75rem;
+      font-size: 0.875rem;
+    }
+  }
+
+  .article-excerpt {
+    display: none;
+    margin-top: 0.5rem;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.7;
+  }
+
+  @media (min-width: 1024px) {
+    .article-excerpt {
+      display: block;
+    }
+  }
+</style>

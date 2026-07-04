@@ -1,0 +1,459 @@
+/* ── Corvine — Global Design Tokens & Layout ──
+ * 仿照 Petrichor 的暖纸色 sakura 主题，
+ * 用 oklch + color-mix 构建色阶，保持轻量和一致性。
+ */
+
+@import "tailwindcss";
+
+/* ── Design Tokens ── */
+
+@layer base {
+  :root {
+    /* —— 暖纸底色（对齐 Petrichor 的 #f8f4ec）—— */
+    --color-background: #f8f4ec;
+    --color-surface: oklch(97% 0.01 85);
+    --color-surface-raised: oklch(98% 0.008 85);
+    --color-surface-tint: oklch(24% 0.08 8);
+
+    /* —— 文字色阶（暖墨调）—— */
+    --color-text: oklch(22% 0.02 60);
+    --color-text-secondary: oklch(38% 0.025 60);
+    --color-text-muted: oklch(55% 0.02 60);
+
+    /* —— 品牌色 / 强调色（sakura 玫红系）—— */
+    --color-primary: oklch(50% 0.2 8);
+    --color-accent: oklch(55% 0.18 8);
+    --color-highlight: oklch(0.82 0.18 6 / 0.5);
+
+    /* —— 边框 / 分割线 —— */
+    --color-border: oklch(82% 0.02 75);
+    --color-border-subtle: oklch(88% 0.015 75);
+
+    /* —— 装饰线 —— */
+    --color-decorative: oklch(38% 0.025 60 / 0.25);
+
+    /* —— 卡片 —— */
+    --card-shadow: 0 1px 3px oklch(20% 0.01 60 / 0.06);
+    --card-shadow-hover: 0 4px 12px oklch(20% 0.01 60 / 0.1);
+    --card-border: oklch(85% 0.015 75);
+  }
+
+  html {
+    background-color: var(--color-background);
+    color: var(--color-text);
+    font-family:
+      "Maple Mono",
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Noto Sans CJK SC",
+      sans-serif;
+    font-feature-settings: "calt" 1;
+    font-variant-ligatures: contextual;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+    transition: background-color 280ms ease, color 280ms ease;
+  }
+
+  ::selection {
+    background-color: var(--color-highlight);
+    color: var(--color-text);
+  }
+
+  a {
+    color: var(--color-primary);
+    text-decoration: none;
+    transition: color 180ms ease-out;
+  }
+
+  a:hover {
+    color: var(--color-accent);
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  /* —— 滚动条美化 —— */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: oklch(70% 0.02 60 / 0.4);
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: oklch(55% 0.03 60 / 0.6);
+  }
+}
+
+/* ── Layout ── */
+
+@layer base {
+  .site-wrapper {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background-color: oklch(97% 0.01 85 / 0.85);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .site-main {
+    flex: 1;
+    width: 100%;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem;
+  }
+
+  .site-footer {
+    border-top: 1px solid var(--color-border-subtle);
+    padding: 2rem 1.5rem;
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+    text-align: center;
+  }
+}
+
+/* ── Navigation Link Style —— Petrichor 风格 ── */
+
+@layer base {
+  .nav-link {
+    position: relative;
+    display: inline-block;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    font-size: 0.875rem;
+    letter-spacing: 0.01em;
+    transition: color 180ms ease-out;
+  }
+
+  .nav-link::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background-color: var(--color-primary);
+    transform: scaleX(0);
+    transform-origin: bottom right;
+    transition: transform 250ms ease-out;
+  }
+
+  .nav-link:hover {
+    color: var(--color-primary);
+  }
+
+  .nav-link:hover::after {
+    transform: scaleX(1);
+    transform-origin: bottom left;
+  }
+}
+
+/* ── Content Card — Petrichor 风格 ── */
+
+@layer components {
+  .content-card {
+    display: block;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--card-border);
+    border-radius: 0.5rem;
+    background-color: var(--color-surface-raised);
+    box-shadow: var(--card-shadow);
+    text-decoration: none;
+    color: inherit;
+    transition:
+      box-shadow 200ms ease,
+      border-color 200ms ease,
+      transform 200ms ease;
+  }
+
+  .content-card:hover {
+    box-shadow: var(--card-shadow-hover);
+    border-color: oklch(75% 0.03 8);
+    transform: translateY(-1px);
+    color: inherit;
+  }
+
+  .content-card__title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--color-text);
+    margin-bottom: 0.375rem;
+    transition: color 180ms ease-out;
+  }
+
+  .content-card:hover .content-card__title {
+    color: var(--color-primary);
+  }
+
+  .content-card__excerpt {
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--color-text-secondary);
+    margin-bottom: 0.5rem;
+  }
+
+  .content-card__meta {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+}
+
+/* ── Tag Pill — Petrichor 风格的纯文本标签 ── */
+
+@layer components {
+  .tag-pill {
+    display: inline-block;
+    padding: 0.1rem 0.45rem;
+    border: 1px dashed oklch(60% 0.03 60 / 0.35);
+    border-radius: 2px 6px 6px 2px;
+    background-color: oklch(50% 0.2 8 / 0.08);
+    color: var(--color-text-secondary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    transition: all 180ms ease-out;
+  }
+
+  .tag-pill:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    background-color: oklch(50% 0.2 8 / 0.12);
+  }
+}
+
+/* ── Type Badge — Petrichor 风格的状态标签 ── */
+
+@layer components {
+  .type-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border: 1px dashed oklch(60% 0.03 60 / 0.35);
+    border-radius: 2px 6px 6px 2px;
+    font-family: "Maple Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.62rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+
+  .type-badge--blog {
+    background-color: oklch(50% 0.2 8 / 0.15);
+    color: var(--color-primary);
+  }
+
+  .type-badge--knowledge {
+    background-color: oklch(50% 0.15 155 / 0.12);
+    color: oklch(40% 0.12 155);
+  }
+
+  .type-badge--dynamic {
+    background-color: oklch(50% 0.12 250 / 0.1);
+    color: oklch(40% 0.1 250);
+  }
+}
+
+/* ── Decorative Line — Petrichor 风格 ── */
+
+@layer components {
+  .decorative-line {
+    width: 2.5rem;
+    height: 1px;
+    margin-bottom: 1.125rem;
+    background-color: var(--color-decorative);
+  }
+
+  @media (min-width: 1024px) {
+    .decorative-line {
+      width: 2.75rem;
+      margin-bottom: 1.5rem;
+    }
+  }
+}
+
+/* ── Article Content — Petrichor 风格的排版 ── */
+
+@layer components {
+  .article-content {
+    color: var(--color-text-secondary);
+    font-size: 1rem;
+    line-height: 1.85;
+  }
+
+  .article-content :where(h1, h2, h3, h4, h5, h6) {
+    color: var(--color-text);
+    font-weight: 600;
+    letter-spacing: 0;
+    margin-top: 1.5em;
+    margin-bottom: 0.75rem;
+  }
+
+  /* h1/h2：Petrichor 荧光笔高亮效果 */
+  .article-content :where(h1, h2) {
+    position: relative;
+    display: inline-block;
+    z-index: 0;
+  }
+
+  .article-content :where(h1, h2)::after {
+    content: "";
+    position: absolute;
+    left: -0.05em;
+    right: -0.05em;
+    bottom: 0.05em;
+    height: 0.42em;
+    background-color: var(--color-highlight);
+    z-index: -1;
+    border-radius: 1px;
+  }
+
+  .article-content :where(h1) {
+    font-size: 1.875rem;
+    line-height: 1.33;
+  }
+
+  .article-content :where(h2) {
+    font-size: 1.5rem;
+    line-height: 1.33;
+  }
+
+  .article-content :where(h3) {
+    font-size: 1.25rem;
+  }
+
+  .article-content :where(h4) {
+    font-size: 1.125rem;
+  }
+
+  .article-content :where(p) {
+    margin-bottom: 1rem;
+    text-wrap: pretty;
+  }
+
+  .article-content :where(a) {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-color: oklch(50% 0.2 8 / 0.55);
+    text-underline-offset: 2px;
+    font-weight: 500;
+    transition: all 180ms ease-out;
+  }
+
+  .article-content :where(a):hover {
+    color: var(--color-accent);
+    text-decoration-color: oklch(55% 0.18 8 / 0.8);
+  }
+
+  .article-content :where(blockquote) {
+    margin: 1.5rem 0;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid oklch(50% 0.2 8 / 0.5);
+    color: var(--color-text-muted);
+    background-color: oklch(50% 0.2 8 / 0.04);
+    border-radius: 0 0.375rem 0.375rem 0;
+  }
+
+  .article-content :where(code) {
+    padding: 0.125rem 0.375rem;
+    border: 1px solid oklch(80% 0.02 75);
+    border-radius: 0.25rem;
+    background-color: oklch(95% 0.01 85);
+    font-family: "Maple Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85em;
+  }
+
+  .article-content :where(pre) {
+    margin: 1.5rem 0;
+    padding: 1rem 1.25rem;
+    border: 1px solid oklch(82% 0.015 75);
+    border-radius: 0.5rem;
+    background-color: oklch(96% 0.008 85);
+    overflow-x: auto;
+  }
+
+  .article-content pre code {
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 0.875rem;
+  }
+
+  .article-content :where(ul, ol) {
+    margin: 1rem 0;
+    padding-left: 1.75rem;
+  }
+
+  .article-content :where(ul) {
+    list-style: disc;
+  }
+
+  .article-content :where(ol) {
+    list-style: decimal;
+  }
+
+  .article-content :where(li) {
+    margin-top: 0.25rem;
+  }
+
+  .article-content :where(hr) {
+    margin: 2.5rem 0;
+    border: none;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .article-content :where(img) {
+    margin: 1.5rem auto;
+    border-radius: 0.5rem;
+    border: 1px solid var(--color-border);
+    box-shadow: var(--card-shadow);
+    cursor: zoom-in;
+  }
+}
+
+/* ── Utilities ── */
+
+@layer utilities {
+  .text-muted {
+    color: var(--color-text-muted);
+  }
+
+  .text-secondary {
+    color: var(--color-text-secondary);
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
