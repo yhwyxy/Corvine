@@ -12,6 +12,19 @@ export interface MediaAsset {
   updatedAt: string;
 }
 
+export interface MediaVariant {
+  id: string;
+  assetId: string;
+  variantKey: string;
+  objectKey: string;
+  publicPath: string;
+  contentType: string;
+  byteSize: number;
+  width?: number;
+  height?: number;
+  createdAt: string;
+}
+
 export interface CreateSourceAssetInput {
   filename: string;
   contentType: string;
@@ -21,3 +34,9 @@ export interface CreateSourceAssetInput {
   altText?: string;
 }
 
+export interface CreatePublicVariantInput {
+  assetId: string;
+  variantKey: string;
+  width?: number;
+  height?: number;
+}
