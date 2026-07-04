@@ -88,6 +88,34 @@ export const knowledgeNodes = sqliteTable('knowledge_nodes', {
   updatedAt: text('updated_at').notNull(),
 });
 
+export const mediaAssets = sqliteTable('media_assets', {
+  id: text('id').primaryKey(),
+  sourceObjectKey: text('source_object_key').notNull().unique(),
+  filename: text('filename').notNull(),
+  contentType: text('content_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  sha256: text('sha256').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  altText: text('alt_text'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const mediaVariants = sqliteTable('media_variants', {
+  id: text('id').primaryKey(),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id),
+  variantKey: text('variant_key').notNull(),
+  objectKey: text('object_key').notNull().unique(),
+  contentType: text('content_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  createdAt: text('created_at').notNull(),
+});
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),

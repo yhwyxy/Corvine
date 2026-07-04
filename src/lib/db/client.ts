@@ -127,6 +127,34 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON knowledge_nodes(parent_id, sort_order, title)`,
       `CREATE INDEX IF NOT EXISTS knowledge_nodes_content_id_idx
         ON knowledge_nodes(content_id)`,
+      `CREATE TABLE IF NOT EXISTS media_assets (
+        id TEXT PRIMARY KEY,
+        source_object_key TEXT NOT NULL UNIQUE,
+        filename TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        alt_text TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS media_assets_sha256_byte_size_idx
+        ON media_assets(sha256, byte_size)`,
+      `CREATE TABLE IF NOT EXISTS media_variants (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL REFERENCES media_assets(id),
+        variant_key TEXT NOT NULL,
+        object_key TEXT NOT NULL UNIQUE,
+        content_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS media_variants_asset_variant_idx
+        ON media_variants(asset_id, variant_key)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,
