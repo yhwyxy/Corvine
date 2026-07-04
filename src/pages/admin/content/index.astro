@@ -1,12 +1,13 @@
 ---
+import AdminContentWorkbench from '../../../components/admin/AdminContentWorkbench.tsx'
 import SiteLayout from '../../../layouts/SiteLayout.astro'
 import { requireAdminSession } from '../../../lib/auth/require-admin.ts'
 import {
   createAdminWorkbenchCreateActions,
   createAdminWorkbenchRows,
+  createAdminWorkbenchSummary,
 } from '../../../lib/content/admin-workbench.ts'
 import { createContentService } from '../../../lib/content/content-service.ts'
-import { formatContentDate, getTypeLabel } from '../../../lib/content/format.ts'
 import { getContentDatabase } from '../../../lib/db/runtime.ts'
 import { applyHeaders, privateCacheHeaders } from '../../../lib/http/cache.ts'
 
@@ -22,107 +23,24 @@ if (!session) {
 }
 
 const service = createContentService(await getContentDatabase())
-const rows = createAdminWorkbenchRows(await service.listAdminContent())
+const content = await service.listAdminContent()
+const rows = createAdminWorkbenchRows(content)
+const summary = createAdminWorkbenchSummary(content)
 const createActions = createAdminWorkbenchCreateActions()
 const knowledgeTreePath = rows[0]?.actions.knowledgeTree ?? '/api/admin/knowledge/tree'
-
-const statusLabel = {
-  draft: '草稿',
-  published: '已发布',
-  archived: '归档',
-} as const
-
-const visibilityLabel = {
-  private: '私有',
-  public: '公开',
-  unlisted: '非公开',
-} as const
 ---
 
 <SiteLayout title="内容工作台" description="Corvine admin content workbench" noindex>
-  <section class="admin-workbench">
-    <header class="admin-workbench__header">
-      <div>
-        <p class="admin-workbench__eyebrow">Admin</p>
-        <h1 class="admin-workbench__title">内容工作台</h1>
-      </div>
-      <div class="admin-workbench__toolbar">
-        {createActions.map((action) => (
-          <form method="post" action={action.action}>
-            <input type="hidden" name="type" value={action.type} />
-            <button class="admin-workbench__toolbar-action" type="submit">
-              {action.label}
-            </button>
-          </form>
-        ))}
-        <a class="admin-workbench__toolbar-action" href={knowledgeTreePath}>知识树</a>
-      </div>
-    </header>
-
-    {rows.length === 0 ? (
-      <p class="admin-workbench__empty">暂无内容。</p>
-    ) : (
-      <ol class="admin-workbench__list">
-        {rows.map((row) => {
-          const content = row.content
-          const canShare = content.status === 'published'
-          const canArchive = content.status === 'published'
-
-          return (
-            <li class="admin-workbench__row">
-              <div class="admin-workbench__main">
-                <div class="admin-workbench__meta">
-                  <span>{getTypeLabel(content.type)}</span>
-                  <span>{statusLabel[content.status]}</span>
-                  <span>{visibilityLabel[content.visibility]}</span>
-                  <time datetime={content.publishedAt ?? content.updatedAt}>
-                    {formatContentDate(content)}
-                  </time>
-                </div>
-                <h2 class="admin-workbench__item-title">
-                  <a href={row.actions.edit}>{content.title}</a>
-                </h2>
-                <p class="admin-workbench__excerpt">{content.excerpt}</p>
-              </div>
-
-              <div class="admin-workbench__actions" aria-label={`${content.title} 操作`}>
-                <a class="admin-workbench__action" href={row.actions.edit}>编辑</a>
-                <form method="post" action={row.actions.publish}>
-                  <button class="admin-workbench__action" type="submit">发布</button>
-                </form>
-                {canArchive && (
-                  <form method="post" action={row.actions.archive}>
-                    <input type="hidden" name="redirectTo" value="/admin/content/" />
-                    <button class="admin-workbench__action" type="submit">归档</button>
-                  </form>
-                )}
-                <a class="admin-workbench__action" href={row.actions.revisions}>版本</a>
-                {canShare ? (
-                  <>
-                    <a class="admin-workbench__action" href={row.actions.export}>导出</a>
-                    <form method="post" action={row.actions.share}>
-                      <button class="admin-workbench__action" type="submit">分享</button>
-                    </form>
-                  </>
-                ) : (
-                  <>
-                    <span class="admin-workbench__action admin-workbench__action--disabled">导出</span>
-                    <span class="admin-workbench__action admin-workbench__action--disabled">分享</span>
-                  </>
-                )}
-                {row.publicPath && (
-                  <a class="admin-workbench__action" href={row.publicPath}>公开页</a>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ol>
-    )}
-  </section>
+  <AdminContentWorkbench
+    client:load
+    rows={rows}
+    createActions={createActions}
+    summary={summary}
+    knowledgeTreePath={knowledgeTreePath}
+  />
 </SiteLayout>
 
-<style>
+<style is:global>
   .admin-workbench {
     max-width: 52rem;
   }
@@ -177,6 +95,55 @@ const visibilityLabel = {
   .admin-workbench__toolbar-action:hover {
     border-color: var(--color-primary);
     color: var(--color-primary);
+  }
+
+  .admin-workbench__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 0.85rem;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-workbench__summary span {
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 999px;
+    background: var(--color-surface);
+    padding: 0.3rem 0.55rem;
+  }
+
+  .admin-workbench__filters {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) 10rem 10rem;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .admin-workbench__filter {
+    display: grid;
+    gap: 0.35rem;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-workbench__filter input,
+  .admin-workbench__filter select {
+    width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    padding: 0.55rem 0.65rem;
+    font: inherit;
+    font-size: 0.875rem;
+  }
+
+  .admin-workbench__filter input:focus,
+  .admin-workbench__filter select:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px oklch(50% 0.2 8 / 0.12);
+    outline: none;
   }
 
   .admin-workbench__list {
@@ -290,6 +257,10 @@ const visibilityLabel = {
 
     .admin-workbench__toolbar {
       justify-content: flex-start;
+    }
+
+    .admin-workbench__filters {
+      grid-template-columns: 1fr;
     }
   }
 </style>

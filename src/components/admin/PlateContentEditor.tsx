@@ -5,17 +5,34 @@ import {
   contentBlocksToPlateValue,
   plateValueToContentBlocks,
 } from '../../lib/content/plate-editor-state.ts';
+import { createAdminEditorDraftPayload } from '../../lib/content/admin-editor.ts';
 import type { ContentBlock } from '../../lib/content/types.ts';
 
 interface PlateContentEditorProps {
   contentId: string;
+  initialSlug: string;
   initialTitle: string;
+  initialSubtitle?: string;
+  initialExcerpt: string;
+  initialReadingMinutes: number;
+  initialTags: string[];
+  initialCategory?: string;
+  initialSeries?: string;
+  initialLocation?: string;
   initialBlocks: ContentBlock[];
 }
 
 export default function PlateContentEditor({
   contentId,
+  initialSlug,
   initialTitle,
+  initialSubtitle = '',
+  initialExcerpt,
+  initialReadingMinutes,
+  initialTags,
+  initialCategory = '',
+  initialSeries = '',
+  initialLocation = '',
   initialBlocks,
 }: PlateContentEditorProps) {
   const initialValue = React.useMemo(
@@ -25,26 +42,49 @@ export default function PlateContentEditor({
   const editor = usePlateEditor({
     value: initialValue,
   });
+  const [slug, setSlug] = React.useState(initialSlug);
   const [title, setTitle] = React.useState(initialTitle);
+  const [subtitle, setSubtitle] = React.useState(initialSubtitle);
+  const [excerpt, setExcerpt] = React.useState(initialExcerpt);
+  const [readingMinutes, setReadingMinutes] = React.useState(String(initialReadingMinutes));
+  const [tagsText, setTagsText] = React.useState(initialTags.join(', '));
+  const [category, setCategory] = React.useState(initialCategory);
+  const [series, setSeries] = React.useState(initialSeries);
+  const [location, setLocation] = React.useState(initialLocation);
   const [value, setValue] = React.useState<Value>(initialValue);
-  const [status, setStatus] = React.useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [status, setStatus] = React.useState<
+    'idle' | 'saving' | 'saved' | 'publishing' | 'published' | 'error'
+  >('idle');
   const [error, setError] = React.useState('');
 
-  const isSaving = status === 'saving';
+  const isSaving = status === 'saving' || status === 'publishing';
+
+  function createPayload() {
+    return createAdminEditorDraftPayload({
+      slug,
+      title,
+      subtitle,
+      excerpt,
+      readingMinutes,
+      tagsText,
+      category,
+      series,
+      location,
+      body: plateValueToContentBlocks(value),
+    });
+  }
 
   async function saveDraft() {
     setStatus('saving');
     setError('');
+    const payload = createPayload();
 
     const response = await fetch(`/api/admin/content/${encodeURIComponent(contentId)}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        title,
-        body: plateValueToContentBlocks(value),
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
@@ -57,6 +97,47 @@ export default function PlateContentEditor({
     setStatus('saved');
   }
 
+  async function publishDraft() {
+    setStatus('publishing');
+    setError('');
+    const payload = createPayload();
+
+    const saveResponse = await fetch(`/api/admin/content/${encodeURIComponent(contentId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!saveResponse.ok) {
+      const body = await saveResponse.json().catch(() => ({ error: 'Draft could not be saved' }));
+      setError(typeof body.error === 'string' ? body.error : 'Draft could not be saved');
+      setStatus('error');
+      return;
+    }
+
+    const publishResponse = await fetch(
+      `/api/admin/content/${encodeURIComponent(contentId)}/publish`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ slug: payload.slug }),
+      },
+    );
+
+    if (!publishResponse.ok) {
+      const body = await publishResponse.json().catch(() => ({ error: 'Draft could not be published' }));
+      setError(typeof body.error === 'string' ? body.error : 'Draft could not be published');
+      setStatus('error');
+      return;
+    }
+
+    setStatus('published');
+  }
+
   return (
     <form
       className="admin-editor"
@@ -65,17 +146,121 @@ export default function PlateContentEditor({
         void saveDraft();
       }}
     >
-      <label className="admin-editor__field">
-        <span className="admin-editor__label">标题</span>
-        <input
-          className="admin-editor__title"
-          value={title}
-          onChange={(event) => {
-            setTitle(event.currentTarget.value);
-            setStatus('idle');
-          }}
-        />
-      </label>
+      <div className="admin-editor__metadata">
+        <label className="admin-editor__field">
+          <span className="admin-editor__label">标题</span>
+          <input
+            className="admin-editor__title"
+            value={title}
+            onChange={(event) => {
+              setTitle(event.currentTarget.value);
+              setStatus('idle');
+            }}
+          />
+        </label>
+
+        <label className="admin-editor__field">
+          <span className="admin-editor__label">Slug</span>
+          <input
+            className="admin-editor__input"
+            value={slug}
+            onChange={(event) => {
+              setSlug(event.currentTarget.value);
+              setStatus('idle');
+            }}
+          />
+        </label>
+
+        <label className="admin-editor__field">
+          <span className="admin-editor__label">副标题</span>
+          <input
+            className="admin-editor__input"
+            value={subtitle}
+            onChange={(event) => {
+              setSubtitle(event.currentTarget.value);
+              setStatus('idle');
+            }}
+          />
+        </label>
+
+        <label className="admin-editor__field">
+          <span className="admin-editor__label">摘要</span>
+          <textarea
+            className="admin-editor__textarea"
+            rows={3}
+            value={excerpt}
+            onChange={(event) => {
+              setExcerpt(event.currentTarget.value);
+              setStatus('idle');
+            }}
+          />
+        </label>
+
+        <div className="admin-editor__inline-fields">
+          <label className="admin-editor__field">
+            <span className="admin-editor__label">阅读时间</span>
+            <input
+              className="admin-editor__input"
+              inputMode="numeric"
+              min="1"
+              type="number"
+              value={readingMinutes}
+              onChange={(event) => {
+                setReadingMinutes(event.currentTarget.value);
+                setStatus('idle');
+              }}
+            />
+          </label>
+
+          <label className="admin-editor__field">
+            <span className="admin-editor__label">分类</span>
+            <input
+              className="admin-editor__input"
+              value={category}
+              onChange={(event) => {
+                setCategory(event.currentTarget.value);
+                setStatus('idle');
+              }}
+            />
+          </label>
+
+          <label className="admin-editor__field">
+            <span className="admin-editor__label">系列</span>
+            <input
+              className="admin-editor__input"
+              value={series}
+              onChange={(event) => {
+                setSeries(event.currentTarget.value);
+                setStatus('idle');
+              }}
+            />
+          </label>
+
+          <label className="admin-editor__field">
+            <span className="admin-editor__label">地点</span>
+            <input
+              className="admin-editor__input"
+              value={location}
+              onChange={(event) => {
+                setLocation(event.currentTarget.value);
+                setStatus('idle');
+              }}
+            />
+          </label>
+        </div>
+
+        <label className="admin-editor__field">
+          <span className="admin-editor__label">标签</span>
+          <input
+            className="admin-editor__input"
+            value={tagsText}
+            onChange={(event) => {
+              setTagsText(event.currentTarget.value);
+              setStatus('idle');
+            }}
+          />
+        </label>
+      </div>
 
       <div className="admin-editor__field">
         <div className="admin-editor__label-row">
@@ -97,8 +282,19 @@ export default function PlateContentEditor({
         <button className="admin-editor__save" type="submit" disabled={isSaving}>
           {isSaving ? '保存中' : '保存草稿'}
         </button>
+        <button
+          className="admin-editor__publish"
+          type="button"
+          disabled={isSaving}
+          onClick={() => {
+            void publishDraft();
+          }}
+        >
+          {status === 'publishing' ? '发布中' : '发布'}
+        </button>
         <span className="admin-editor__status" role={status === 'error' ? 'alert' : 'status'}>
           {status === 'saved' && '已保存'}
+          {status === 'published' && '已发布'}
           {status === 'error' && error}
         </span>
       </div>

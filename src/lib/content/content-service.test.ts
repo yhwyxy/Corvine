@@ -70,6 +70,31 @@ test('content service publishes immutable revisions and keeps draft edits out of
   assert.equal(publicContent?.body[0]?.text, 'Initial public body.');
 });
 
+test('content service keeps published URL stable when editing a draft slug', async () => {
+  const { repository, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'stable-public-slug',
+    title: 'Stable Public Slug',
+    excerpt: 'Initial public excerpt.',
+    readingMinutes: 3,
+    tags: ['publish'],
+    body: [{ type: 'paragraph', text: 'Initial public body.' }],
+  });
+  await service.publishContent(draft.id);
+  await service.updateDraft(draft.id, {
+    slug: 'draft-slug-candidate',
+    title: 'Private Draft Title',
+  });
+
+  const publicContent = await repository.getContentByTypeAndSlug('post', 'stable-public-slug');
+
+  assert.equal(publicContent?.slug, 'stable-public-slug');
+  assert.equal(publicContent?.title, 'Stable Public Slug');
+  assert.equal(await repository.getContentByTypeAndSlug('post', 'draft-slug-candidate'), undefined);
+});
+
 test('content service stores serialized markdown in published revisions', async () => {
   const { database, service } = await createServiceFixture();
 
@@ -185,4 +210,40 @@ test('content service archives published content out of public reads', async () 
   assert.equal(archived.listed, false);
   assert.equal(archived.updatedAt, '2026-07-03T12:00:00.000Z');
   assert.equal(await repository.getContentByTypeAndSlug('dynamic', 'archive-dynamic'), undefined);
+});
+
+test('content service updates full draft metadata for admin editing', async () => {
+  const { service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'metadata-before',
+    title: 'Metadata Before',
+    excerpt: 'Before excerpt.',
+    readingMinutes: 2,
+    tags: ['Before'],
+    body: [{ type: 'paragraph', text: 'Before body.' }],
+  });
+
+  const updated = await service.updateDraft(draft.id, {
+    slug: 'metadata-after',
+    title: 'Metadata After',
+    subtitle: 'Subtitle after',
+    excerpt: 'After excerpt.',
+    readingMinutes: 5,
+    tags: ['After', 'Admin'],
+    category: 'Notes',
+    series: 'Phase 2',
+    location: 'Shanghai',
+  });
+
+  assert.equal(updated.slug, 'metadata-after');
+  assert.equal(updated.title, 'Metadata After');
+  assert.equal(updated.subtitle, 'Subtitle after');
+  assert.equal(updated.excerpt, 'After excerpt.');
+  assert.equal(updated.readingMinutes, 5);
+  assert.deepEqual(updated.tags, ['After', 'Admin']);
+  assert.equal(updated.category, 'Notes');
+  assert.equal(updated.series, 'Phase 2');
+  assert.equal(updated.location, 'Shanghai');
 });
