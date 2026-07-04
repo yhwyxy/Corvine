@@ -31,9 +31,9 @@ test('admin workbench rows expose every existing content operation entry', () =>
       actions: {
         edit: '/admin/content/content-1/edit/',
         publish: '/api/admin/content/content-1/publish',
-        revisions: '/api/admin/content/content-1/revisions',
+        revisions: '/admin/content/content-1/revisions/',
         export: '/api/admin/content/content-1/export',
-        share: '/api/admin/content/content-1/shares',
+        share: '/admin/content/content-1/shares/',
         archive: '/api/admin/content/content-1/archive',
         knowledgeTree: '/api/admin/knowledge/tree',
       },

@@ -30,9 +30,9 @@ export function createAdminWorkbenchRows(content: ContentItem[]): AdminWorkbench
     actions: {
       edit: `/admin/content/${item.id}/edit/`,
       publish: `/api/admin/content/${item.id}/publish`,
-      revisions: `/api/admin/content/${item.id}/revisions`,
+      revisions: `/admin/content/${item.id}/revisions/`,
       export: `/api/admin/content/${item.id}/export`,
-      share: `/api/admin/content/${item.id}/shares`,
+      share: `/admin/content/${item.id}/shares/`,
       archive: `/api/admin/content/${item.id}/archive`,
       knowledgeTree: '/api/admin/knowledge/tree',
     },

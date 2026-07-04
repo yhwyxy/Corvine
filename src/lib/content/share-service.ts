@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
@@ -69,6 +69,16 @@ export function createContentShareService(
 
       await database.db.insert(schema.contentShares).values(share);
       return contentShareFromRow(share);
+    },
+
+    async listContentShares(contentId: string): Promise<ContentShare[]> {
+      const rows = await database.db
+        .select()
+        .from(schema.contentShares)
+        .where(eq(schema.contentShares.contentId, contentId))
+        .orderBy(desc(schema.contentShares.id));
+
+      return rows.map(contentShareFromRow);
     },
 
     async getActiveShare(shareCode: string, at = now()): Promise<ContentShare | undefined> {

@@ -8,13 +8,18 @@ import { adminSessionCookieName } from '../auth/cookies.ts';
 import {
   createContentDatabase,
   migrateContentDatabase,
+  type ContentDatabase,
 } from '../db/client.ts';
 import { createContentService } from './content-service.ts';
+import { createContentShareService } from './share-service.ts';
 import type { ContentItem } from './types.ts';
 
 interface AdminContentFixture {
+  database: ContentDatabase;
   draft: ContentItem;
   published: ContentItem;
+  contentService: ReturnType<typeof createContentService>;
+  shareService: ReturnType<typeof createContentShareService>;
   token: string;
 }
 
@@ -57,6 +62,19 @@ async function createAdminContentFixture(): Promise<AdminContentFixture> {
       return `${prefix}-fixed`;
     },
   });
+  let shareId = 0;
+  let shareCodeId = 0;
+  const shareService = createContentShareService(database, {
+    now: () => new Date('2026-07-04T08:00:00.000Z'),
+    createId: () => {
+      shareId += 1;
+      return `share-${shareId}`;
+    },
+    createShareCode: () => {
+      shareCodeId += 1;
+      return `share-code-${shareCodeId}`;
+    },
+  });
 
   const draft = await contentService.createDraft({
     type: 'post',
@@ -92,8 +110,11 @@ async function createAdminContentFixture(): Promise<AdminContentFixture> {
   assert.ok(login);
 
   adminContentFixture = {
+    database,
     draft,
     published,
+    contentService,
+    shareService,
     token: login.token,
   };
 
@@ -101,6 +122,21 @@ async function createAdminContentFixture(): Promise<AdminContentFixture> {
 }
 
 let adminContentFixture: AdminContentFixture | undefined;
+
+async function createPublishedFixtureContent(slug: string): Promise<ContentItem> {
+  const fixture = await createAdminContentFixture();
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug,
+    title: slug,
+    excerpt: `${slug} excerpt.`,
+    readingMinutes: 1,
+    tags: ['Admin'],
+    body: [{ type: 'paragraph', text: `${slug} body.` }],
+  });
+
+  return fixture.contentService.publishContent(draft.id);
+}
 
 test('admin content API lists drafts and published content for the workbench', async () => {
   const fixture = await createAdminContentFixture();
@@ -174,4 +210,47 @@ test('admin content archive API moves published content out of public visibility
   assert.equal(body.content.status, 'archived');
   assert.equal(body.content.visibility, 'private');
   assert.equal(body.content.listed, false);
+});
+
+test('admin content share API creates shares from forms and redirects to the share page', async () => {
+  const fixture = await createAdminContentFixture();
+  const content = await createPublishedFixtureContent('share-form-content');
+  const route = await import('../../pages/api/admin/content/[id]/shares.ts');
+  const form = new FormData();
+  form.set('redirectTo', `/admin/content/${content.id}/shares/`);
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: content.id },
+    request: new Request(`http://localhost/api/admin/content/${content.id}/shares`, {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(response.headers.get('Location'), `/admin/content/${content.id}/shares/`);
+});
+
+test('admin share revoke API redirects form submissions back to the share page', async () => {
+  const fixture = await createAdminContentFixture();
+  const content = await createPublishedFixtureContent('revoke-form-content');
+  const share = await fixture.shareService.createShare(content.id);
+  const route = await import('../../pages/api/admin/shares/[shareCode]/revoke.ts');
+  const form = new FormData();
+  form.set('redirectTo', `/admin/content/${content.id}/shares/`);
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { shareCode: share.shareCode },
+    request: new Request(`http://localhost/api/admin/shares/${share.shareCode}/revoke`, {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(response.headers.get('Location'), `/admin/content/${content.id}/shares/`);
 });

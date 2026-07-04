@@ -4,7 +4,7 @@ import { createContentShareService } from '../../../../../lib/content/share-serv
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 
-export const POST: APIRoute = async ({ cookies, params }) => {
+export const POST: APIRoute = async ({ cookies, params, request }) => {
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -31,7 +31,32 @@ export const POST: APIRoute = async ({ cookies, params }) => {
     });
   }
 
+  if (isFormRequest(request)) {
+    const form = await request.formData();
+    const redirectTo = form.get('redirectTo');
+
+    return new Response(null, {
+      status: 303,
+      headers: {
+        ...privateCacheHeaders(),
+        Location: typeof redirectTo === 'string' ? redirectTo : '/admin/content/',
+      },
+    });
+  }
+
   return Response.json({ share }, {
     headers: privateCacheHeaders(),
   });
 };
+
+function isFormRequest(request: Request | undefined): request is Request {
+  if (!request) {
+    return false;
+  }
+
+  const contentType = request.headers.get('content-type') ?? '';
+  return (
+    contentType.includes('application/x-www-form-urlencoded') ||
+    contentType.includes('multipart/form-data')
+  );
+}
