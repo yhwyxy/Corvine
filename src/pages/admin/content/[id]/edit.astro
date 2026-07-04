@@ -1,0 +1,184 @@
+---
+import { eq } from 'drizzle-orm'
+import PlateContentEditor from '../../../../components/admin/PlateContentEditor.tsx'
+import SiteLayout from '../../../../layouts/SiteLayout.astro'
+import { requireAdminSession } from '../../../../lib/auth/require-admin.ts'
+import type { ContentBlock } from '../../../../lib/content/types.ts'
+import { getContentDatabase } from '../../../../lib/db/runtime.ts'
+import * as schema from '../../../../lib/db/schema.ts'
+import { applyHeaders, privateCacheHeaders } from '../../../../lib/http/cache.ts'
+
+applyHeaders(Astro.response, privateCacheHeaders())
+
+const session = await requireAdminSession(Astro.cookies)
+
+if (!session) {
+  return new Response('Not authenticated', {
+    status: 401,
+    headers: privateCacheHeaders(),
+  })
+}
+
+const contentId = Astro.params.id
+
+if (!contentId) {
+  return new Response('Content id is required', {
+    status: 400,
+    headers: privateCacheHeaders(),
+  })
+}
+
+const database = await getContentDatabase()
+const content = await database.db.query.contentItems.findFirst({
+  where: eq(schema.contentItems.id, contentId),
+})
+
+if (!content) {
+  return new Response('Content not found', {
+    status: 404,
+    headers: privateCacheHeaders(),
+  })
+}
+
+const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
+---
+
+<SiteLayout title={`编辑 ${content.title}`} description="Corvine admin editor" noindex>
+  <section class="admin-editor-page">
+    <header class="admin-editor-page__header">
+      <div>
+        <p class="admin-editor-page__eyebrow">内容工作台</p>
+        <h1 class="admin-editor-page__title">编辑草稿</h1>
+      </div>
+      <a class="admin-editor-page__back" href="/#content">返回索引</a>
+    </header>
+
+    <PlateContentEditor
+      client:load
+      contentId={content.id}
+      initialTitle={content.title}
+      initialBlocks={blocks}
+    />
+  </section>
+</SiteLayout>
+
+<style is:global>
+  .admin-editor-page {
+    max-width: 46rem;
+  }
+
+  .admin-editor-page__header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .admin-editor-page__eyebrow {
+    margin: 0 0 0.25rem;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-editor-page__title {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 1.5rem;
+    line-height: 1.3;
+  }
+
+  .admin-editor-page__back {
+    flex: none;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+  }
+
+  .admin-editor {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .admin-editor__field {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .admin-editor__label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .admin-editor__label,
+  .admin-editor__format {
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-editor__title,
+  .admin-editor__surface {
+    width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    box-shadow: var(--card-shadow);
+  }
+
+  .admin-editor__title {
+    padding: 0.7rem 0.8rem;
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .admin-editor__surface {
+    min-height: 22rem;
+    padding: 1rem;
+    line-height: 1.7;
+    outline: none;
+  }
+
+  .admin-editor__title:focus,
+  .admin-editor__surface:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px oklch(50% 0.2 8 / 0.12);
+  }
+
+  .admin-editor__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .admin-editor__save {
+    border: 1px solid var(--color-primary);
+    border-radius: 6px;
+    background: var(--color-primary);
+    color: white;
+    padding: 0.55rem 0.9rem;
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+
+  .admin-editor__save:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  .admin-editor__status {
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+  }
+
+  @media (max-width: 640px) {
+    .admin-editor-page__header {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+  }
+</style>
