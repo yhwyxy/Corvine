@@ -21,7 +21,16 @@ function cookiesWithSession(token?: string) {
   };
 }
 
-async function createRouteFixture() {
+interface ExportRouteFixture {
+  contentId: string;
+  token: string;
+}
+
+async function createRouteFixture(): Promise<ExportRouteFixture> {
+  if (routeFixture) {
+    return routeFixture;
+  }
+
   const dataDir = await mkdtemp(join(tmpdir(), 'corvine-export-api-'));
   const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
   process.env.TURSO_DATABASE_URL = databaseUrl;
@@ -62,11 +71,15 @@ async function createRouteFixture() {
   });
   assert.ok(login);
 
-  return {
+  routeFixture = {
     contentId: draft.id,
     token: login.token,
   };
+
+  return routeFixture;
 }
+
+let routeFixture: ExportRouteFixture | undefined;
 
 test('content export API rejects unauthenticated requests with private cache headers', async () => {
   const { GET } = await import('../../pages/api/admin/content/[id]/export.ts');
@@ -105,4 +118,25 @@ test('content export API returns the published content package for admins', asyn
     publishedAt: '2026-07-03T12:00:00.000Z',
     revisionId: `revision-${fixture.contentId}-1-fixed`,
   });
+});
+
+test('site export API returns a full JSON and markdown backup for admins', async () => {
+  const fixture = await createRouteFixture();
+  const { GET } = await import('../../pages/api/admin/export.ts');
+
+  const rejected = await GET({
+    cookies: cookiesWithSession(),
+  } as never);
+  assert.equal(rejected.status, 401);
+
+  const response = await GET({
+    cookies: cookiesWithSession(fixture.token),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.siteBackup.manifest.path, 'manifest.json');
+  assert.equal(body.siteBackup.jsonBackup.path, 'backup/content.json');
+  assert.equal(body.siteBackup.markdownFiles[0].path, 'content/post/api-export.md');
+  assert.equal(body.siteBackup.mediaManifest.path, 'media/manifest.json');
 });
