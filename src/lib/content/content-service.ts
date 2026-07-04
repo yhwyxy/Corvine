@@ -1,5 +1,6 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
+import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
@@ -10,6 +11,7 @@ export interface ContentServiceOptions {
   now?: () => Date;
   createId?: (prefix: string) => string;
   cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
+  contentUpdateGuards?: ReturnType<typeof createContentUpdateGuardService>;
 }
 
 export interface CreateDraftInput {
@@ -71,6 +73,8 @@ export function createContentService(
   const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
   const cacheInvalidationEvents =
     options.cacheInvalidationEvents ?? createCacheInvalidationEventService(database, { now });
+  const contentUpdateGuards =
+    options.contentUpdateGuards ?? createContentUpdateGuardService(database, { now });
 
   return {
     async listAdminContent(): Promise<ContentItem[]> {
@@ -151,20 +155,29 @@ export function createContentService(
       await database.db
         .delete(schema.publicTagIndex)
         .where(eq(schema.publicTagIndex.contentId, id));
+      const path = getPublicPath(existing.type as PublicContentType, existing.slug);
+      const cacheTags = contentInvalidationCacheTags({
+        contentId: id,
+        type: existing.type as PublicContentType,
+        slug: existing.slug,
+      });
       await cacheInvalidationEvents.recordEvent({
         type: 'content_update',
         contentId: id,
-        path: getPublicPath(existing.type as PublicContentType, existing.slug),
-        cacheTags: contentInvalidationCacheTags({
-          contentId: id,
-          type: existing.type as PublicContentType,
-          slug: existing.slug,
-        }),
+        path,
+        cacheTags,
         payload: {
           operation: 'archive',
           type: existing.type,
           slug: existing.slug,
         },
+      });
+      await contentUpdateGuards.recordGuard({
+        reason: 'archive',
+        contentId: id,
+        path,
+        cacheTags,
+        version: `archive:${update.updatedAt}`,
       });
 
       return contentItemFromRow({ ...existing, ...update });
@@ -237,21 +250,29 @@ export function createContentService(
           });
       }
 
+      const cacheTags = contentInvalidationCacheTags({
+        contentId: id,
+        type: existing.type as PublicContentType,
+        slug,
+        previousSlug: oldPath && oldPath !== newPath ? existing.slug : undefined,
+      });
       await cacheInvalidationEvents.recordEvent({
         type: 'content_update',
         contentId: id,
         path: newPath,
-        cacheTags: contentInvalidationCacheTags({
-          contentId: id,
-          type: existing.type as PublicContentType,
-          slug,
-          previousSlug: oldPath && oldPath !== newPath ? existing.slug : undefined,
-        }),
+        cacheTags,
         payload: {
           operation: 'publish',
           type: existing.type,
           slug,
         },
+      });
+      await contentUpdateGuards.recordGuard({
+        reason: 'publish',
+        contentId: id,
+        path: newPath,
+        cacheTags,
+        version: revision.id,
       });
 
       return {

@@ -1,6 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
+import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { canViewContent } from './policy.ts';
@@ -15,6 +16,7 @@ export interface ContentShareServiceOptions {
   createId?: () => string;
   createShareCode?: () => string;
   cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
+  contentUpdateGuards?: ReturnType<typeof createContentUpdateGuardService>;
 }
 
 export interface CreateShareInput {
@@ -43,6 +45,8 @@ export function createContentShareService(
   const createShareCode = options.createShareCode ?? createRandomShareCode;
   const cacheInvalidationEvents =
     options.cacheInvalidationEvents ?? createCacheInvalidationEventService(database, { now });
+  const contentUpdateGuards =
+    options.contentUpdateGuards ?? createContentUpdateGuardService(database, { now });
 
   return {
     async createShare(contentId: string, input: CreateShareInput = {}): Promise<ContentShare> {
@@ -72,16 +76,27 @@ export function createContentShareService(
       } satisfies typeof schema.contentShares.$inferInsert;
 
       await database.db.insert(schema.contentShares).values(share);
+      const timestamp = now().toISOString();
+      const path = getSharePath(share.shareCode);
+      const cacheTags = shareInvalidationCacheTags(contentId, share.shareCode);
       await cacheInvalidationEvents.recordEvent({
         type: 'share_update',
         contentId,
         shareCode: share.shareCode,
-        path: getSharePath(share.shareCode),
-        cacheTags: shareInvalidationCacheTags(contentId, share.shareCode),
+        path,
+        cacheTags,
         payload: {
           operation: 'create',
           contentId,
         },
+      });
+      await contentUpdateGuards.recordGuard({
+        reason: 'share_create',
+        contentId,
+        shareCode: share.shareCode,
+        path,
+        cacheTags,
+        version: `share:${share.shareCode}:create:${timestamp}`,
       });
       return contentShareFromRow(share);
     },
@@ -174,16 +189,26 @@ export function createContentShareService(
           revokedAt: timestamp,
         })
         .where(eq(schema.contentShares.shareCode, shareCode));
+      const path = getSharePath(share.shareCode);
+      const cacheTags = shareInvalidationCacheTags(share.contentId, share.shareCode);
       await cacheInvalidationEvents.recordEvent({
         type: 'share_update',
         contentId: share.contentId,
         shareCode: share.shareCode,
-        path: getSharePath(share.shareCode),
-        cacheTags: shareInvalidationCacheTags(share.contentId, share.shareCode),
+        path,
+        cacheTags,
         payload: {
           operation: 'revoke',
           contentId: share.contentId,
         },
+      });
+      await contentUpdateGuards.recordGuard({
+        reason: 'share_revoke',
+        contentId: share.contentId,
+        shareCode: share.shareCode,
+        path,
+        cacheTags,
+        version: `share:${share.shareCode}:revoke:${timestamp}`,
       });
 
       return contentShareFromRow(revoked);
