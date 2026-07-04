@@ -11,6 +11,7 @@ import {
   migrateContentDatabase,
   type ContentDatabase,
 } from '../db/client.ts';
+import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
 import { createContentShareService } from './share-service.ts';
 import type { ContentItem } from './types.ts';
@@ -247,6 +248,34 @@ test('admin content publish API records a cache invalidation event', async () =>
       },
     },
   );
+
+  const jobs = await createJobQueue(fixture.database).listJobs({ type: 'cache_purge' });
+  const publishJob = jobs.find(
+    (job) => job.payload.cacheInvalidationEventId === publishEvent?.id,
+  );
+
+  assert.equal(publishJob?.type, 'cache_purge');
+  assert.equal(publishJob?.status, 'pending');
+  assert.equal(publishJob?.dedupeKey, 'cache-purge:path:/blog/api-publish-cache-event/');
+  assert.deepEqual(publishJob?.payload, {
+    cacheInvalidationEventId: publishEvent?.id,
+    eventType: 'content_update',
+    contentId: draft.id,
+    path: '/blog/api-publish-cache-event/',
+    cacheTags: [
+      `content:${draft.id}`,
+      'content-type:post',
+      'slug:post:api-publish-cache-event',
+      'search',
+      'rss',
+      'sitemap',
+    ],
+    eventPayload: {
+      operation: 'publish',
+      type: 'post',
+      slug: 'api-publish-cache-event',
+    },
+  });
 });
 
 test('admin content archive API moves published content out of public visibility', async () => {

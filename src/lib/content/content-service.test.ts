@@ -6,6 +6,7 @@ import {
 } from '../db/client.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import { createContentRepository } from '../db/content-repository.ts';
+import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
 
 async function createServiceFixture() {
@@ -263,6 +264,44 @@ test('publishing content records a cache invalidation event for the public path 
       },
     ],
   );
+
+  const jobs = await createJobQueue(database).listJobs({ type: 'cache_purge' });
+  const publishJob = jobs.find(
+    (job) => job.payload.cacheInvalidationEventId === events[0]?.id,
+  );
+
+  assert.deepEqual(
+    publishJob && {
+      type: publishJob.type,
+      status: publishJob.status,
+      dedupeKey: publishJob.dedupeKey,
+      payload: publishJob.payload,
+    },
+    {
+      type: 'cache_purge',
+      status: 'pending',
+      dedupeKey: 'cache-purge:path:/blog/publish-cache-event/',
+      payload: {
+        cacheInvalidationEventId: events[0]?.id,
+        eventType: 'content_update',
+        contentId: draft.id,
+        path: '/blog/publish-cache-event/',
+        cacheTags: [
+          `content:${draft.id}`,
+          'content-type:post',
+          'slug:post:publish-cache-event',
+          'search',
+          'rss',
+          'sitemap',
+        ],
+        eventPayload: {
+          operation: 'publish',
+          type: 'post',
+          slug: 'publish-cache-event',
+        },
+      },
+    },
+  );
 });
 
 test('archiving published content records a cache invalidation event for the old public path', async () => {
@@ -278,6 +317,14 @@ test('archiving published content records a cache invalidation event for the old
     body: [{ type: 'paragraph', text: 'Archive cache event body.' }],
   });
   await service.publishContent(draft.id);
+  const jobQueue = createJobQueue(database);
+  const publishJob = await jobQueue.claimNextJob({
+    workerId: 'archive-test-worker',
+    leaseSeconds: 30,
+  });
+  assert.ok(publishJob);
+  await jobQueue.completeJob(publishJob.id, { workerId: 'archive-test-worker' });
+
   await service.archiveContent(draft.id);
 
   const events = await createCacheInvalidationEventService(database).listPendingEvents();
@@ -313,6 +360,44 @@ test('archiving published content records a cache invalidation event for the old
         operation: 'archive',
         type: 'dynamic',
         slug: 'archive-cache-event',
+      },
+    },
+  );
+
+  const jobs = await jobQueue.listJobs({ type: 'cache_purge' });
+  const archiveJob = jobs.find(
+    (job) => job.payload.cacheInvalidationEventId === archiveEvent?.id,
+  );
+
+  assert.deepEqual(
+    archiveJob && {
+      type: archiveJob.type,
+      status: archiveJob.status,
+      dedupeKey: archiveJob.dedupeKey,
+      payload: archiveJob.payload,
+    },
+    {
+      type: 'cache_purge',
+      status: 'pending',
+      dedupeKey: 'cache-purge:path:/dynamics/archive-cache-event/',
+      payload: {
+        cacheInvalidationEventId: archiveEvent?.id,
+        eventType: 'content_update',
+        contentId: draft.id,
+        path: '/dynamics/archive-cache-event/',
+        cacheTags: [
+          `content:${draft.id}`,
+          'content-type:dynamic',
+          'slug:dynamic:archive-cache-event',
+          'search',
+          'rss',
+          'sitemap',
+        ],
+        eventPayload: {
+          operation: 'archive',
+          type: 'dynamic',
+          slug: 'archive-cache-event',
+        },
       },
     },
   );
