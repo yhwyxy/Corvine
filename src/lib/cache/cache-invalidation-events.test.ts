@@ -153,3 +153,27 @@ test('cache invalidation event service dedupes active cache purge jobs by path',
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0]?.dedupeKey, 'cache-purge:path:/blog/cache-events/');
 });
+
+test('cache invalidation event service tracks processing, done, and failed states', async () => {
+  const { service } = await createEventFixture();
+
+  const event = await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-1',
+    cacheTags: ['content:content-1'],
+  });
+
+  const processing = await service.markProcessing(event.id);
+  const done = await service.markDone(event.id);
+  const failed = await service.markFailed(event.id, 'cache backend rejected request');
+
+  assert.equal(processing?.status, 'processing');
+  assert.equal(processing?.processedAt, undefined);
+  assert.equal(processing?.error, undefined);
+  assert.equal(done?.status, 'done');
+  assert.equal(done?.processedAt, '2026-07-04T09:00:00.000Z');
+  assert.equal(done?.error, undefined);
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.processedAt, '2026-07-04T09:00:00.000Z');
+  assert.equal(failed?.error, 'cache backend rejected request');
+});

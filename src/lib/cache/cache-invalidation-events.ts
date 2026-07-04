@@ -4,7 +4,7 @@ import * as schema from '../db/schema.ts';
 import { createJobQueue, type JobQueue } from '../jobs/job-queue.ts';
 
 export type CacheInvalidationEventType = 'content_update' | 'share_update';
-export type CacheInvalidationEventStatus = 'pending' | 'processed' | 'failed';
+export type CacheInvalidationEventStatus = 'pending' | 'processing' | 'done' | 'failed';
 
 export interface CacheInvalidationEvent {
   id: string;
@@ -35,12 +35,21 @@ export interface CacheInvalidationEventServiceOptions {
   jobQueue?: JobQueue;
 }
 
+export interface CacheInvalidationEventService {
+  recordEvent(input: CreateCacheInvalidationEventInput): Promise<CacheInvalidationEvent>;
+  listPendingEvents(): Promise<CacheInvalidationEvent[]>;
+  getEvent(id: string): Promise<CacheInvalidationEvent | undefined>;
+  markProcessing(id: string): Promise<CacheInvalidationEvent | undefined>;
+  markDone(id: string): Promise<CacheInvalidationEvent | undefined>;
+  markFailed(id: string, error: string): Promise<CacheInvalidationEvent | undefined>;
+}
+
 type CacheInvalidationEventRow = typeof schema.cacheInvalidationEvents.$inferSelect;
 
 export function createCacheInvalidationEventService(
   database: ContentDatabase,
   options: CacheInvalidationEventServiceOptions = {},
-) {
+): CacheInvalidationEventService {
   const now = options.now ?? (() => new Date());
   const createId = options.createId ?? (() => `cache-event-${crypto.randomUUID()}`);
   const jobQueue = options.jobQueue ?? createJobQueue(database, { now });
@@ -93,6 +102,56 @@ export function createCacheInvalidationEventService(
         );
 
       return rows.map(cacheInvalidationEventFromRow);
+    },
+
+    async getEvent(id: string): Promise<CacheInvalidationEvent | undefined> {
+      const row = await database.db.query.cacheInvalidationEvents.findFirst({
+        where: eq(schema.cacheInvalidationEvents.id, id),
+      });
+
+      return row ? cacheInvalidationEventFromRow(row) : undefined;
+    },
+
+    async markProcessing(id: string): Promise<CacheInvalidationEvent | undefined> {
+      const [row] = await database.db
+        .update(schema.cacheInvalidationEvents)
+        .set({
+          status: 'processing',
+          processedAt: null,
+          error: null,
+        })
+        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .returning();
+
+      return row ? cacheInvalidationEventFromRow(row) : undefined;
+    },
+
+    async markDone(id: string): Promise<CacheInvalidationEvent | undefined> {
+      const [row] = await database.db
+        .update(schema.cacheInvalidationEvents)
+        .set({
+          status: 'done',
+          processedAt: now().toISOString(),
+          error: null,
+        })
+        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .returning();
+
+      return row ? cacheInvalidationEventFromRow(row) : undefined;
+    },
+
+    async markFailed(id: string, error: string): Promise<CacheInvalidationEvent | undefined> {
+      const [row] = await database.db
+        .update(schema.cacheInvalidationEvents)
+        .set({
+          status: 'failed',
+          processedAt: now().toISOString(),
+          error,
+        })
+        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .returning();
+
+      return row ? cacheInvalidationEventFromRow(row) : undefined;
     },
   };
 }
