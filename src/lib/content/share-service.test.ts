@@ -52,10 +52,11 @@ async function createShareFixture() {
 
 async function createPublishedUnlistedContent(
   fixture: Awaited<ReturnType<typeof createShareFixture>>,
+  slug = 'field-note-share',
 ) {
   const draft = await fixture.contentService.createDraft({
     type: 'post',
-    slug: 'field-note-share',
+    slug,
     title: 'Field Note Share',
     excerpt: 'A note shared by secret link.',
     readingMinutes: 2,
@@ -137,5 +138,39 @@ test('share service hides expired and revoked share links', async () => {
   assert.equal(
     await fixture.shareService.verifyShareAccess({ shareCode: active.shareCode }),
     undefined,
+  );
+});
+
+test('share service lists shares for one content item in stable reverse id order', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+  const otherContentId = await createPublishedUnlistedContent(fixture, 'other-field-note-share');
+
+  await fixture.shareService.createShare(contentId);
+  await fixture.shareService.createShare(otherContentId);
+  await fixture.shareService.createShare(contentId, {
+    password: 'correct horse battery staple',
+  });
+
+  const shares = await fixture.shareService.listContentShares(contentId);
+
+  assert.deepEqual(
+    shares.map((share) => ({
+      id: share.id,
+      shareCode: share.shareCode,
+      passwordProtected: share.passwordProtected,
+    })),
+    [
+      {
+        id: 'share-3',
+        shareCode: 'share-code-3',
+        passwordProtected: true,
+      },
+      {
+        id: 'share-1',
+        shareCode: 'share-code-1',
+        passwordProtected: false,
+      },
+    ],
   );
 });

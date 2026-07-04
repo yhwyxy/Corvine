@@ -21,11 +21,23 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     });
   }
 
-  const input = await request.json().catch(() => ({}));
+  const input = isFormRequest(request)
+    ? createShareInputFromForm(await request.formData())
+    : await request.json().catch(() => ({}));
   const shareService = createContentShareService(await getContentDatabase());
 
   try {
     const share = await shareService.createShare(params.id, input);
+
+    if (isFormRequest(request)) {
+      return new Response(null, {
+        status: 303,
+        headers: {
+          ...privateCacheHeaders(),
+          Location: input.redirectTo ?? `/admin/content/${params.id}/shares/`,
+        },
+      });
+    }
 
     return Response.json({ share }, {
       status: 201,
@@ -41,3 +53,32 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     });
   }
 };
+
+interface ShareFormInput {
+  password?: string;
+  expiresAt?: string;
+  listed?: boolean;
+  redirectTo?: string;
+}
+
+function isFormRequest(request: Request): boolean {
+  const contentType = request.headers.get('content-type') ?? '';
+  return (
+    contentType.includes('application/x-www-form-urlencoded') ||
+    contentType.includes('multipart/form-data')
+  );
+}
+
+function createShareInputFromForm(form: FormData): ShareFormInput {
+  const password = form.get('password');
+  const expiresAt = form.get('expiresAt');
+  const listed = form.get('listed');
+  const redirectTo = form.get('redirectTo');
+
+  return {
+    password: typeof password === 'string' && password.length > 0 ? password : undefined,
+    expiresAt: typeof expiresAt === 'string' && expiresAt.length > 0 ? expiresAt : undefined,
+    listed: listed === 'true',
+    redirectTo: typeof redirectTo === 'string' && redirectTo.length > 0 ? redirectTo : undefined,
+  };
+}
