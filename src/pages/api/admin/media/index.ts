@@ -1,6 +1,8 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../../lib/audit/audit-log.ts';
 import { requireAdminSession } from '../../../../lib/auth/require-admin.ts';
 import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts';
+import { getContentDatabase } from '../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 import { getMediaService } from '../../../../lib/media/runtime.ts';
 import type { MediaAsset } from '../../../../lib/media/types.ts';
@@ -51,6 +53,22 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     altText: optionalText(form.get('altText')),
     width: optionalInteger(form.get('width')),
     height: optionalInteger(form.get('height')),
+  });
+  const database = await getContentDatabase();
+
+  await createAuditLogService(database).recordAuditLog({
+    action: 'media.upload',
+    outcome: 'success',
+    actorId: session.user.id,
+    actorEmail: session.user.email,
+    entityType: 'media_asset',
+    entityId: asset.id,
+    metadata: {
+      filename: asset.filename,
+      contentType: asset.contentType,
+      byteSize: asset.byteSize,
+    },
+    ...getAuditRequestContext(request),
   });
 
   return Response.json({ asset: mediaAssetResponse(asset) }, {

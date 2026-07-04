@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createAuditLogService } from '../audit/audit-log.ts';
 import { createContentDatabase, migrateContentDatabase } from '../db/client.ts';
 import { createAdminAuth } from './admin-auth.ts';
 
 interface AuthApiFixture {
+  database: ReturnType<typeof createContentDatabase>;
   email: string;
   password: string;
 }
@@ -37,6 +39,7 @@ async function createAuthApiFixture(): Promise<AuthApiFixture> {
     });
 
     return {
+      database,
       email: process.env.CORVINE_ADMIN_EMAIL,
       password: process.env.CORVINE_ADMIN_PASSWORD,
     };
@@ -89,4 +92,58 @@ test('admin bootstrap API rate limits repeated requests from one client', async 
   }
 
   assert.deepEqual(statuses, [409, 409, 409, 409, 409, 429]);
+});
+
+test('admin login API records success and failure audit logs', async () => {
+  const fixture = await createAuthApiFixture();
+  const route = await import('../../pages/api/admin/login.ts');
+  const cookies = {
+    set() {},
+  };
+
+  const failed = await route.POST({
+    cookies,
+    request: jsonPost('http://localhost/api/admin/login', {
+      email: fixture.email,
+      password: 'wrong password',
+    }, '203.0.113.82'),
+  } as never);
+  const succeeded = await route.POST({
+    cookies,
+    request: jsonPost('http://localhost/api/admin/login', {
+      email: fixture.email,
+      password: fixture.password,
+    }, '203.0.113.82'),
+  } as never);
+  const logs = await createAuditLogService(fixture.database).listAuditLogs();
+
+  assert.equal(failed.status, 401);
+  assert.equal(succeeded.status, 200);
+  assert.deepEqual(
+    logs
+      .filter((log) => log.action.startsWith('auth.login.') && log.ipAddress === '203.0.113.82')
+      .map((log) => ({
+        action: log.action,
+        outcome: log.outcome,
+        actorEmail: log.actorEmail,
+        entityType: log.entityType,
+        ipAddress: log.ipAddress,
+      })),
+    [
+      {
+        action: 'auth.login.success',
+        outcome: 'success',
+        actorEmail: fixture.email,
+        entityType: 'user',
+        ipAddress: '203.0.113.82',
+      },
+      {
+        action: 'auth.login.failure',
+        outcome: 'failure',
+        actorEmail: fixture.email,
+        entityType: 'user',
+        ipAddress: '203.0.113.82',
+      },
+    ],
+  );
 });

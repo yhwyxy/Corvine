@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../../../lib/audit/audit-log.ts';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
 import { requireSameOriginRequest } from '../../../../../lib/auth/request-guard.ts';
 import { createContentShareService } from '../../../../../lib/content/share-service.ts';
@@ -31,10 +32,22 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
   const input = isFormRequest(request)
     ? createShareInputFromForm(await request.formData())
     : await request.json().catch(() => ({}));
-  const shareService = createContentShareService(await getContentDatabase());
+  const database = await getContentDatabase();
+  const shareService = createContentShareService(database);
 
   try {
     const share = await shareService.createShare(params.id, input);
+
+    await createAuditLogService(database).recordAuditLog({
+      action: 'share.create',
+      outcome: 'success',
+      actorId: session.user.id,
+      actorEmail: session.user.email,
+      entityType: 'share',
+      entityId: share.shareCode,
+      metadata: { contentId: share.contentId },
+      ...getAuditRequestContext(request),
+    });
 
     if (isFormRequest(request)) {
       return new Response(null, {

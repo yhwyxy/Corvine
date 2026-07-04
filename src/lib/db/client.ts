@@ -217,6 +217,25 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
       )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS media_variants_asset_variant_idx
         ON media_variants(asset_id, variant_key)`,
+      `CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        action TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        actor_id TEXT,
+        actor_email TEXT,
+        entity_type TEXT,
+        entity_id TEXT,
+        ip_address TEXT,
+        user_agent TEXT,
+        metadata_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS audit_logs_created_idx
+        ON audit_logs(created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS audit_logs_action_created_idx
+        ON audit_logs(action, created_at)`,
+      `CREATE INDEX IF NOT EXISTS audit_logs_entity_idx
+        ON audit_logs(entity_type, entity_id)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

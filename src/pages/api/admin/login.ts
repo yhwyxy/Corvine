@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../lib/audit/audit-log.ts';
 import { createAdminAuth } from '../../../lib/auth/admin-auth.ts';
 import { setAdminSessionCookie } from '../../../lib/auth/cookies.ts';
 import { requireSameOriginRequest } from '../../../lib/auth/request-guard.ts';
@@ -29,7 +30,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return createRateLimitedResponse(rateLimit);
   }
 
-  const auth = createAdminAuth(await getContentDatabase());
+  const database = await getContentDatabase();
+  const auth = createAdminAuth(database);
   const login = await auth.login({ email, password });
 
   if (!login) {
@@ -39,10 +41,27 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       return createRateLimitedResponse(failedAttempt);
     }
 
+    await createAuditLogService(database).recordAuditLog({
+      action: 'auth.login.failure',
+      outcome: 'failure',
+      actorEmail: email.toLowerCase(),
+      entityType: 'user',
+      metadata: { reason: 'invalid_credentials' },
+      ...getAuditRequestContext(request),
+    });
+
     return Response.json({ error: 'Invalid credentials' }, { status: 401 });
   }
 
   adminLoginFailureLimiter.reset(rateLimitKey);
+  await createAuditLogService(database).recordAuditLog({
+    action: 'auth.login.success',
+    outcome: 'success',
+    actorEmail: email.toLowerCase(),
+    entityType: 'user',
+    metadata: {},
+    ...getAuditRequestContext(request),
+  });
   setAdminSessionCookie(cookies, login);
 
   return Response.json({ ok: true, expiresAt: login.expiresAt });

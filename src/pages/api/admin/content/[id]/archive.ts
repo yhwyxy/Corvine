@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../../../lib/audit/audit-log.ts';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
 import { requireSameOriginRequest } from '../../../../../lib/auth/request-guard.ts';
 import { createContentService } from '../../../../../lib/content/content-service.ts';
@@ -28,8 +29,23 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     });
   }
 
-  const service = createContentService(await getContentDatabase());
+  const database = await getContentDatabase();
+  const service = createContentService(database);
   const content = await service.archiveContent(params.id);
+
+  await createAuditLogService(database).recordAuditLog({
+    action: 'content.archive',
+    outcome: 'success',
+    actorId: session.user.id,
+    actorEmail: session.user.email,
+    entityType: 'content',
+    entityId: content.id,
+    metadata: {
+      type: content.type,
+      slug: content.slug,
+    },
+    ...getAuditRequestContext(request),
+  });
 
   if (isFormRequest(request)) {
     const form = await request.formData();

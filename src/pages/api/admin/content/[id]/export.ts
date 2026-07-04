@@ -1,10 +1,11 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../../../lib/audit/audit-log.ts';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
 import { createContentExportService } from '../../../../../lib/content/export-service.ts';
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 
-export const GET: APIRoute = async ({ cookies, params }) => {
+export const GET: APIRoute = async ({ cookies, params, request }) => {
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -21,7 +22,8 @@ export const GET: APIRoute = async ({ cookies, params }) => {
     });
   }
 
-  const service = createContentExportService(await getContentDatabase());
+  const database = await getContentDatabase();
+  const service = createContentExportService(database);
   const contentPackage = await service.exportPublishedContentPackage(params.id);
 
   if (!contentPackage) {
@@ -30,6 +32,20 @@ export const GET: APIRoute = async ({ cookies, params }) => {
       headers: privateCacheHeaders(),
     });
   }
+
+  await createAuditLogService(database).recordAuditLog({
+    action: 'export.content',
+    outcome: 'success',
+    actorId: session.user.id,
+    actorEmail: session.user.email,
+    entityType: 'content',
+    entityId: params.id,
+    metadata: {
+      slug: contentPackage.metadata.content.slug,
+      type: contentPackage.metadata.content.type,
+    },
+    ...getAuditRequestContext(request),
+  });
 
   return Response.json({ contentPackage }, {
     headers: privateCacheHeaders(),

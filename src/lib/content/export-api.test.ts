@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createAdminAuth } from '../auth/admin-auth.ts';
 import { adminSessionCookieName } from '../auth/cookies.ts';
+import { createAuditLogService } from '../audit/audit-log.ts';
 import {
   createContentDatabase,
   migrateContentDatabase,
+  type ContentDatabase,
 } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createContentService } from './content-service.ts';
@@ -22,6 +24,7 @@ function cookiesWithSession(token?: string) {
 }
 
 interface ExportRouteFixture {
+  database: ContentDatabase;
   contentId: string;
   token: string;
 }
@@ -72,6 +75,7 @@ async function createRouteFixture(): Promise<ExportRouteFixture> {
   assert.ok(login);
 
   routeFixture = {
+    database,
     contentId: draft.id,
     token: login.token,
   };
@@ -118,6 +122,15 @@ test('content export API returns the published content package for admins', asyn
     publishedAt: '2026-07-03T12:00:00.000Z',
     revisionId: `revision-${fixture.contentId}-1-fixed`,
   });
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const exportAuditLog = auditLogs.find(
+    (log) => log.action === 'export.content' && log.entityId === fixture.contentId,
+  );
+
+  assert.equal(exportAuditLog?.outcome, 'success');
+  assert.equal(exportAuditLog?.actorEmail, 'admin@corvine.app');
+  assert.equal(exportAuditLog?.entityType, 'content');
 });
 
 test('site export API returns a full JSON and markdown backup for admins', async () => {
@@ -139,4 +152,11 @@ test('site export API returns a full JSON and markdown backup for admins', async
   assert.equal(body.siteBackup.jsonBackup.path, 'backup/content.json');
   assert.equal(body.siteBackup.markdownFiles[0].path, 'content/post/api-export.md');
   assert.equal(body.siteBackup.mediaManifest.path, 'media/manifest.json');
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const exportAuditLog = auditLogs.find((log) => log.action === 'export.site');
+
+  assert.equal(exportAuditLog?.outcome, 'success');
+  assert.equal(exportAuditLog?.actorEmail, 'admin@corvine.app');
+  assert.equal(exportAuditLog?.entityType, 'site');
 });
