@@ -1,4 +1,5 @@
 import { desc, eq, sql } from 'drizzle-orm';
+import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
@@ -8,6 +9,7 @@ import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
 export interface ContentServiceOptions {
   now?: () => Date;
   createId?: (prefix: string) => string;
+  cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
 }
 
 export interface CreateDraftInput {
@@ -67,6 +69,8 @@ export function createContentService(
 ) {
   const now = options.now ?? (() => new Date());
   const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
+  const cacheInvalidationEvents =
+    options.cacheInvalidationEvents ?? createCacheInvalidationEventService(database, { now });
 
   return {
     async listAdminContent(): Promise<ContentItem[]> {
@@ -147,6 +151,21 @@ export function createContentService(
       await database.db
         .delete(schema.publicTagIndex)
         .where(eq(schema.publicTagIndex.contentId, id));
+      await cacheInvalidationEvents.recordEvent({
+        type: 'content_update',
+        contentId: id,
+        path: getPublicPath(existing.type as PublicContentType, existing.slug),
+        cacheTags: contentInvalidationCacheTags({
+          contentId: id,
+          type: existing.type as PublicContentType,
+          slug: existing.slug,
+        }),
+        payload: {
+          operation: 'archive',
+          type: existing.type,
+          slug: existing.slug,
+        },
+      });
 
       return contentItemFromRow({ ...existing, ...update });
     },
@@ -217,6 +236,23 @@ export function createContentService(
             },
           });
       }
+
+      await cacheInvalidationEvents.recordEvent({
+        type: 'content_update',
+        contentId: id,
+        path: newPath,
+        cacheTags: contentInvalidationCacheTags({
+          contentId: id,
+          type: existing.type as PublicContentType,
+          slug,
+          previousSlug: oldPath && oldPath !== newPath ? existing.slug : undefined,
+        }),
+        payload: {
+          operation: 'publish',
+          type: existing.type,
+          slug,
+        },
+      });
 
       return {
         ...contentItemFromRow(existing),
@@ -358,4 +394,26 @@ function getPublicPath(type: PublicContentType, slug: string): string {
     case 'dynamic':
       return `/dynamics/${slug}/`;
   }
+}
+
+function contentInvalidationCacheTags({
+  contentId,
+  type,
+  slug,
+  previousSlug,
+}: {
+  contentId: string;
+  type: PublicContentType;
+  slug: string;
+  previousSlug?: string;
+}): string[] {
+  return [
+    `content:${contentId}`,
+    `content-type:${type}`,
+    `slug:${type}:${slug}`,
+    previousSlug ? `slug:${type}:${previousSlug}` : undefined,
+    'search',
+    'rss',
+    'sitemap',
+  ].filter((tag): tag is string => Boolean(tag));
 }
