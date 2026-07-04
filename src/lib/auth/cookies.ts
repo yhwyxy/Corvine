@@ -6,7 +6,7 @@ export const adminSessionCookieName = 'corvine_session';
 export function setAdminSessionCookie(cookies: AstroCookies, login: AdminLogin): void {
   cookies.set(adminSessionCookieName, login.token, {
     httpOnly: true,
-    secure: import.meta.env.PROD,
+    secure: Boolean(import.meta.env?.PROD),
     sameSite: 'lax',
     path: '/',
     expires: new Date(login.expiresAt),

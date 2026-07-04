@@ -1,4 +1,5 @@
 import type { ContentItem, ContentBlock } from './types.ts'
+import { sanitizeContentImageUrl } from './sanitize.ts'
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -87,7 +88,7 @@ export function renderBodyToHtml(body: ContentBlock[]): string {
         case 'callout':
           return `<blockquote class="callout callout-${escapeHtml(block.variant ?? 'info')}">${escapeHtml(block.text)}</blockquote>`
         case 'image':
-          return `<figure><img src="${escapeHtml(block.url)}" alt="${escapeHtml(block.alt ?? '')}" loading="lazy" decoding="async" />${block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ''}</figure>`
+          return renderImageBlock(block)
         case 'quote':
           return `<blockquote>${escapeHtml(block.text)}</blockquote>`
         default:
@@ -96,4 +97,14 @@ export function renderBodyToHtml(body: ContentBlock[]): string {
       }
     })
     .join('\n')
+}
+
+function renderImageBlock(block: Extract<ContentBlock, { type: 'image' }>): string {
+  const url = sanitizeContentImageUrl(block.url)
+
+  if (!url) {
+    return ''
+  }
+
+  return `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(block.alt ?? '')}" loading="lazy" decoding="async" />${block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ''}</figure>`
 }

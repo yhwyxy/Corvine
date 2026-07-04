@@ -1,10 +1,17 @@
 import type { APIRoute } from 'astro';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
+import { requireSameOriginRequest } from '../../../../../lib/auth/request-guard.ts';
 import { createKnowledgeTreeService } from '../../../../../lib/content/knowledge-tree-service.ts';
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 
 export const PATCH: APIRoute = async ({ cookies, params, request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -39,7 +46,13 @@ export const PATCH: APIRoute = async ({ cookies, params, request }) => {
   }
 };
 
-export const DELETE: APIRoute = async ({ cookies, params }) => {
+export const DELETE: APIRoute = async ({ cookies, params, request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const session = await requireAdminSession(cookies);
 
   if (!session) {

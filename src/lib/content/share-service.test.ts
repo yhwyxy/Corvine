@@ -156,6 +156,19 @@ test('share service hides expired and revoked share links', async () => {
   );
 });
 
+test('share service blocks active share links after content is archived', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+  const share = await fixture.shareService.createShare(contentId);
+
+  await fixture.contentService.archiveContent(contentId);
+
+  assert.equal(
+    await fixture.shareService.verifyShareAccess({ shareCode: share.shareCode }),
+    undefined,
+  );
+});
+
 test('share service lists shares for one content item in stable reverse id order', async () => {
   const fixture = await createShareFixture();
   const contentId = await createPublishedUnlistedContent(fixture);

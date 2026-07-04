@@ -158,6 +158,21 @@ export const mediaVariants = sqliteTable('media_variants', {
   byteSize: integer('byte_size').notNull(),
   width: integer('width'),
   height: integer('height'),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at').notNull(),
+});
+
+export const auditLogs = sqliteTable('audit_logs', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull(),
+  outcome: text('outcome').notNull(),
+  actorId: text('actor_id'),
+  actorEmail: text('actor_email'),
+  entityType: text('entity_type'),
+  entityId: text('entity_id'),
+  ipAddress: text('ip_address'),
+  userAgent: text('user_agent'),
+  metadataJson: text('metadata_json').notNull(),
   createdAt: text('created_at').notNull(),
 });
 

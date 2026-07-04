@@ -153,3 +153,64 @@ test('cache invalidation event service dedupes active cache purge jobs by path',
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0]?.dedupeKey, 'cache-purge:path:/blog/cache-events/');
 });
+
+test('cache invalidation event service tracks processing, done, and failed states', async () => {
+  const { service } = await createEventFixture();
+
+  const doneEvent = await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-1',
+    cacheTags: ['content:content-1'],
+  });
+  const failedEvent = await service.recordEvent({
+    type: 'share_update',
+    shareCode: 'share-1',
+    cacheTags: ['share:share-1'],
+  });
+
+  const processing = await service.markProcessing(doneEvent.id);
+  const done = await service.markDone(doneEvent.id);
+  await service.markProcessing(failedEvent.id);
+  const failed = await service.markFailed(failedEvent.id, 'cache backend rejected request');
+
+  assert.equal(processing?.status, 'processing');
+  assert.equal(processing?.processedAt, undefined);
+  assert.equal(processing?.error, undefined);
+  assert.equal(done?.status, 'done');
+  assert.equal(done?.processedAt, '2026-07-04T09:00:00.000Z');
+  assert.equal(done?.error, undefined);
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.processedAt, '2026-07-04T09:00:00.000Z');
+  assert.equal(failed?.error, 'cache backend rejected request');
+});
+
+test('cache invalidation event service protects lifecycle transitions', async () => {
+  const { service } = await createEventFixture();
+
+  const pending = await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-1',
+  });
+  const doneEvent = await service.recordEvent({
+    type: 'content_update',
+    contentId: 'content-2',
+  });
+  const failedEvent = await service.recordEvent({
+    type: 'share_update',
+    shareCode: 'share-1',
+  });
+  await service.markProcessing(doneEvent.id);
+  await service.markDone(doneEvent.id);
+  await service.markProcessing(failedEvent.id);
+  await service.markFailed(failedEvent.id, 'permanent purge failure');
+
+  assert.equal(await service.markDone(pending.id), undefined);
+  assert.equal(await service.markProcessing(doneEvent.id), undefined);
+  assert.equal(await service.markProcessing(failedEvent.id), undefined);
+  assert.deepEqual(
+    (await service.listPendingEvents()).map((event) => event.id),
+    [pending.id],
+  );
+  assert.equal((await service.getEvent(doneEvent.id))?.status, 'done');
+  assert.equal((await service.getEvent(failedEvent.id))?.status, 'failed');
+});

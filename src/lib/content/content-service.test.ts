@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
 import {
   createContentDatabase,
   migrateContentDatabase,
@@ -7,6 +8,7 @@ import {
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import { createContentRepository } from '../db/content-repository.ts';
+import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
 
@@ -343,7 +345,7 @@ test('publishing content records a cache invalidation event for the public path 
   );
 });
 
-test('archiving published content records a cache invalidation event for the old public path', async () => {
+test('archiving published content records cache invalidation for public and share surfaces', async () => {
   const { contentUpdateGuards, database, service } = await createServiceFixture();
 
   const draft = await service.createDraft({
@@ -356,6 +358,14 @@ test('archiving published content records a cache invalidation event for the old
     body: [{ type: 'paragraph', text: 'Archive cache event body.' }],
   });
   await service.publishContent(draft.id);
+  await database.db.insert(schema.contentShares).values({
+    id: 'share-archive-cache-event',
+    contentId: draft.id,
+    shareCode: 'archive-share-code',
+    enabled: true,
+    listed: false,
+    passwordProtected: false,
+  });
   const jobQueue = createJobQueue(database);
   const publishJob = await jobQueue.claimNextJob({
     workerId: 'archive-test-worker',
@@ -391,6 +401,7 @@ test('archiving published content records a cache invalidation event for the old
         `content:${draft.id}`,
         'content-type:dynamic',
         'slug:dynamic:archive-cache-event',
+        'share:archive-share-code',
         'search',
         'rss',
         'sitemap',
@@ -428,6 +439,7 @@ test('archiving published content records a cache invalidation event for the old
           `content:${draft.id}`,
           'content-type:dynamic',
           'slug:dynamic:archive-cache-event',
+          'share:archive-share-code',
           'search',
           'rss',
           'sitemap',
@@ -449,13 +461,97 @@ test('archiving published content records a cache invalidation event for the old
       reason: archiveGuard.reason,
       contentId: archiveGuard.contentId,
       path: archiveGuard.path,
+      cacheTags: archiveGuard.cacheTags,
       version: archiveGuard.version,
     },
     {
       reason: 'archive',
       contentId: draft.id,
       path: '/dynamics/archive-cache-event/',
+      cacheTags: [
+        `content:${draft.id}`,
+        'content-type:dynamic',
+        'slug:dynamic:archive-cache-event',
+        'share:archive-share-code',
+        'search',
+        'rss',
+        'sitemap',
+      ],
       version: 'archive:2026-07-03T12:00:00.000Z',
+    },
+  );
+});
+
+test('archiving published content marks referenced public media variants private', async () => {
+  const { database, service } = await createServiceFixture();
+
+  await database.db.insert(schema.mediaAssets).values({
+    id: 'media-asset-1',
+    sourceObjectKey: 'private/media/sources/aa/hash/source.png',
+    filename: 'source.png',
+    contentType: 'image/png',
+    byteSize: 12,
+    sha256: 'a'.repeat(64),
+    createdAt: '2026-07-03T11:00:00.000Z',
+    updatedAt: '2026-07-03T11:00:00.000Z',
+  });
+  await database.db.insert(schema.mediaVariants).values({
+    id: 'media-variant-1',
+    assetId: 'media-asset-1',
+    variantKey: 'article-1200w',
+    objectKey: 'public/media/variants/media-asset-1/article-1200w.png',
+    contentType: 'image/png',
+    byteSize: 8,
+    createdAt: '2026-07-03T11:01:00.000Z',
+  });
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'archive-media',
+    title: 'Archive Media',
+    excerpt: 'Archiving should revoke public media variants.',
+    readingMinutes: 1,
+    tags: ['media'],
+    body: [
+      {
+        type: 'image',
+        url: '/media/media-asset-1/article-1200w',
+        alt: 'Public media',
+      },
+    ],
+  });
+  await service.publishContent(draft.id);
+
+  await service.archiveContent(draft.id);
+
+  const variant = await database.db.query.mediaVariants.findFirst({
+    where: eq(schema.mediaVariants.id, 'media-variant-1'),
+  });
+  const events = await createCacheInvalidationEventService(database).listPendingEvents();
+  const mediaEvent = events.find((event) => event.type === 'media_update');
+
+  assert.equal(variant?.isPublic, false);
+  assert.deepEqual(
+    mediaEvent && {
+      type: mediaEvent.type,
+      contentId: mediaEvent.contentId,
+      path: mediaEvent.path,
+      cacheTags: mediaEvent.cacheTags,
+      payload: mediaEvent.payload,
+    },
+    {
+      type: 'media_update',
+      contentId: draft.id,
+      path: '/media/media-asset-1/article-1200w',
+      cacheTags: [
+        `content:${draft.id}`,
+        'media:media-asset-1',
+        'media-variant:media-asset-1:article-1200w',
+      ],
+      payload: {
+        operation: 'revoke_public_variant',
+        assetId: 'media-asset-1',
+        variantKey: 'article-1200w',
+      },
     },
   );
 });

@@ -1,6 +1,10 @@
 ---
 import ContentDetail from '../../components/ContentDetail.astro'
 import SiteLayout from '../../layouts/SiteLayout.astro'
+import {
+  defaultContentUpdateGuardIndex,
+  findGuardFromIndex,
+} from '../../lib/cache/content-update-guard-index.ts'
 import { createContentUpdateGuardService } from '../../lib/cache/content-update-guards.ts'
 import { createContentShareService } from '../../lib/content/share-service.ts'
 import { getContentDatabase } from '../../lib/db/runtime.ts'
@@ -40,11 +44,14 @@ if (share.passwordProtected) {
   applyHeaders(Astro.response, privateCacheHeaders())
 } else if (access) {
   const path = `/p/${share.shareCode}/`
-  const guard = await guardService.findActiveGuard({
+  const guardInput = {
     contentId: access.content.id,
     shareCode: share.shareCode,
     path,
-  })
+  }
+  const guard =
+    findGuardFromIndex(defaultContentUpdateGuardIndex, guardInput) ??
+    await guardService.findActiveGuard(guardInput)
 
   applyHeaders(Astro.response, sharePageCacheHeaders({
     shareCode: share.shareCode,

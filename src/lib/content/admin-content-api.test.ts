@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAdminAuth } from '../auth/admin-auth.ts';
 import { adminSessionCookieName } from '../auth/cookies.ts';
+import { createAuditLogService } from '../audit/audit-log.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import {
   createContentDatabase,
@@ -194,6 +195,34 @@ test('admin content API creates default drafts from form posts and redirects to 
   assert.match(response.headers.get('Location') ?? '', /^\/admin\/content\/content-.+\/edit\/$/);
 });
 
+test('admin content API rejects cross-site write requests before creating drafts', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/index.ts');
+  const before = await fixture.contentService.listAdminContent();
+
+  const form = new FormData();
+  form.set('type', 'post');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/content', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://evil.test',
+      },
+      body: form,
+    }),
+  } as never);
+  const after = await fixture.contentService.listAdminContent();
+
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(
+    after.map((item) => item.id),
+    before.map((item) => item.id),
+  );
+});
+
 test('admin content publish API records a cache invalidation event', async () => {
   const fixture = await createAdminContentFixture();
   const route = await import('../../pages/api/admin/content/[id]/publish.ts');
@@ -276,6 +305,29 @@ test('admin content publish API records a cache invalidation event', async () =>
       slug: 'api-publish-cache-event',
     },
   });
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const publishAuditLog = auditLogs.find(
+    (log) => log.action === 'content.publish' && log.entityId === draft.id,
+  );
+
+  assert.deepEqual(
+    publishAuditLog && {
+      outcome: publishAuditLog.outcome,
+      actorEmail: publishAuditLog.actorEmail,
+      entityType: publishAuditLog.entityType,
+      metadata: publishAuditLog.metadata,
+    },
+    {
+      outcome: 'success',
+      actorEmail: 'admin@corvine.app',
+      entityType: 'content',
+      metadata: {
+        type: 'post',
+        slug: 'api-publish-cache-event',
+      },
+    },
+  );
 });
 
 test('admin content archive API moves published content out of public visibility', async () => {
@@ -303,6 +355,15 @@ test('admin content archive API moves published content out of public visibility
   );
   assert.equal(archiveEvent?.type, 'content_update');
   assert.equal(archiveEvent?.path, '/kb/p/admin-published/');
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const archiveAuditLog = auditLogs.find(
+    (log) => log.action === 'content.archive' && log.entityId === fixture.published.id,
+  );
+
+  assert.equal(archiveAuditLog?.outcome, 'success');
+  assert.equal(archiveAuditLog?.actorEmail, 'admin@corvine.app');
+  assert.equal(archiveAuditLog?.entityType, 'content');
 });
 
 test('admin content share API creates shares from forms and redirects to the share page', async () => {
@@ -335,6 +396,16 @@ test('admin content share API creates shares from forms and redirects to the sha
     `share:${shareEvent?.shareCode}`,
     `content:${content.id}`,
   ]);
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const shareAuditLog = auditLogs.find(
+    (log) => log.action === 'share.create' && log.entityId === shareEvent?.shareCode,
+  );
+
+  assert.equal(shareAuditLog?.outcome, 'success');
+  assert.equal(shareAuditLog?.actorEmail, 'admin@corvine.app');
+  assert.equal(shareAuditLog?.entityType, 'share');
+  assert.deepEqual(shareAuditLog?.metadata, { contentId: content.id });
 });
 
 test('admin share revoke API redirects form submissions back to the share page', async () => {
@@ -365,4 +436,14 @@ test('admin share revoke API redirects form submissions back to the share page',
   assert.equal(revokeEvent?.type, 'share_update');
   assert.equal(revokeEvent?.contentId, content.id);
   assert.equal(revokeEvent?.path, `/p/${share.shareCode}/`);
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const revokeAuditLog = auditLogs.find(
+    (log) => log.action === 'share.revoke' && log.entityId === share.shareCode,
+  );
+
+  assert.equal(revokeAuditLog?.outcome, 'success');
+  assert.equal(revokeAuditLog?.actorEmail, 'admin@corvine.app');
+  assert.equal(revokeAuditLog?.entityType, 'share');
+  assert.deepEqual(revokeAuditLog?.metadata, { contentId: content.id });
 });

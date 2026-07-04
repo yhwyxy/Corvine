@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAdminAuth } from '../auth/admin-auth.ts';
 import { adminSessionCookieName } from '../auth/cookies.ts';
+import { createAuditLogService } from '../audit/audit-log.ts';
 import {
   createContentDatabase,
   migrateContentDatabase,
@@ -138,4 +139,40 @@ test('admin media API uploads a private source file and lists media assets', asy
     new Uint8Array(await sourceResponse.arrayBuffer()),
     new TextEncoder().encode('image body'),
   );
+
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const uploadAuditLog = auditLogs.find(
+    (log) => log.action === 'media.upload' && log.entityId === body.asset.id,
+  );
+
+  assert.deepEqual(
+    uploadAuditLog && {
+      outcome: uploadAuditLog.outcome,
+      actorEmail: uploadAuditLog.actorEmail,
+      entityType: uploadAuditLog.entityType,
+      metadata: uploadAuditLog.metadata,
+    },
+    {
+      outcome: 'success',
+      actorEmail: 'admin@corvine.app',
+      entityType: 'media_asset',
+      metadata: {
+        filename: 'Field Note.png',
+        contentType: 'image/png',
+        byteSize: 10,
+      },
+    },
+  );
+});
+
+test('admin media source API rejects unauthenticated source downloads', async () => {
+  const sourceRoute = await import('../../pages/api/admin/media/[id]/source.ts');
+
+  const response = await sourceRoute.GET({
+    cookies: cookiesWithSession(),
+    params: { id: 'media-asset-fixed' },
+  } as never);
+
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
 });

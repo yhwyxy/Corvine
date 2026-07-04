@@ -3,6 +3,10 @@ import { createCacheInvalidationEventService } from '../cache/cache-invalidation
 import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import {
+  extractMediaVariantRefsFromContentBlocks,
+  markMediaVariantRefsPrivate,
+} from '../media/media-service.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
 import { createPublicTagIndexEntries } from './tags.ts';
 import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
@@ -141,11 +145,17 @@ export function createContentService(
 
     async archiveContent(id: string): Promise<ContentItem> {
       const existing = await getRequiredContent(database, id);
+      const timestamp = now().toISOString();
+      const activeShareCodes = await listActiveShareCodesForContent(
+        database,
+        id,
+        new Date(timestamp),
+      );
       const update = {
         status: 'archived',
         visibility: 'private',
         listed: false,
-        updatedAt: now().toISOString(),
+        updatedAt: timestamp,
       };
 
       await database.db
@@ -160,6 +170,7 @@ export function createContentService(
         contentId: id,
         type: existing.type as PublicContentType,
         slug: existing.slug,
+        shareCodes: activeShareCodes,
       });
       await cacheInvalidationEvents.recordEvent({
         type: 'content_update',
@@ -178,6 +189,10 @@ export function createContentService(
         path,
         cacheTags,
         version: `archive:${update.updatedAt}`,
+      });
+      await revokePublicMediaVariantsForArchivedContent(database, cacheInvalidationEvents, {
+        contentId: id,
+        body: JSON.parse(existing.bodyJson) as ContentBlock[],
       });
 
       return contentItemFromRow({ ...existing, ...update });
@@ -422,19 +437,80 @@ function contentInvalidationCacheTags({
   type,
   slug,
   previousSlug,
+  shareCodes = [],
 }: {
   contentId: string;
   type: PublicContentType;
   slug: string;
   previousSlug?: string;
+  shareCodes?: string[];
 }): string[] {
   return [
     `content:${contentId}`,
     `content-type:${type}`,
     `slug:${type}:${slug}`,
     previousSlug ? `slug:${type}:${previousSlug}` : undefined,
+    ...shareCodes.map((shareCode) => `share:${shareCode}`),
     'search',
     'rss',
     'sitemap',
   ].filter((tag): tag is string => Boolean(tag));
+}
+
+async function listActiveShareCodesForContent(
+  database: ContentDatabase,
+  contentId: string,
+  at: Date,
+): Promise<string[]> {
+  const rows = await database.db
+    .select()
+    .from(schema.contentShares)
+    .where(eq(schema.contentShares.contentId, contentId));
+
+  return rows
+    .filter((share) => {
+      if (!share.enabled || share.revokedAt) {
+        return false;
+      }
+
+      return !share.expiresAt || Date.parse(share.expiresAt) > at.getTime();
+    })
+    .map((share) => share.shareCode);
+}
+
+async function revokePublicMediaVariantsForArchivedContent(
+  database: ContentDatabase,
+  cacheInvalidationEvents: ReturnType<typeof createCacheInvalidationEventService>,
+  input: {
+    contentId: string;
+    body: ContentBlock[];
+  },
+): Promise<void> {
+  const refs = extractMediaVariantRefsFromContentBlocks(input.body);
+  const revokedVariants = await markMediaVariantRefsPrivate(database, refs);
+  const revokedKeys = new Set(
+    revokedVariants.map((variant) => `${variant.assetId}:${variant.variantKey}`),
+  );
+
+  for (const ref of refs) {
+    if (!revokedKeys.has(`${ref.assetId}:${ref.variantKey}`)) {
+      continue;
+    }
+
+    await cacheInvalidationEvents.recordEvent({
+      type: 'media_update',
+      contentId: input.contentId,
+      path: ref.publicPath,
+      cacheTags: [
+        `content:${input.contentId}`,
+        `media:${ref.assetId}`,
+        `media-variant:${ref.assetId}:${ref.variantKey}`,
+      ],
+      payload: {
+        operation: 'revoke_public_variant',
+        assetId: ref.assetId,
+        variantKey: ref.variantKey,
+      },
+    });
+  }
 }

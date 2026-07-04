@@ -39,5 +39,5 @@ test('media database migration creates assets and variants tables', async () => 
 
   assert.equal(variant?.variantKey, 'public-1024w');
   assert.equal(variant?.objectKey, 'public/media/variants/aa/hash/public-1024w.webp');
+  assert.equal(variant?.isPublic, true);
 });
-

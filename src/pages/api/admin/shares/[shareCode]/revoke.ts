@@ -1,10 +1,18 @@
 import type { APIRoute } from 'astro';
+import { createAuditLogService, getAuditRequestContext } from '../../../../../lib/audit/audit-log.ts';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
+import { requireSameOriginRequest } from '../../../../../lib/auth/request-guard.ts';
 import { createContentShareService } from '../../../../../lib/content/share-service.ts';
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 
 export const POST: APIRoute = async ({ cookies, params, request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -21,7 +29,8 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     });
   }
 
-  const shareService = createContentShareService(await getContentDatabase());
+  const database = await getContentDatabase();
+  const shareService = createContentShareService(database);
   const share = await shareService.revokeShare(params.shareCode);
 
   if (!share) {
@@ -30,6 +39,17 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
       headers: privateCacheHeaders(),
     });
   }
+
+  await createAuditLogService(database).recordAuditLog({
+    action: 'share.revoke',
+    outcome: 'success',
+    actorId: session.user.id,
+    actorEmail: session.user.email,
+    entityType: 'share',
+    entityId: share.shareCode,
+    metadata: { contentId: share.contentId },
+    ...getAuditRequestContext(request),
+  });
 
   if (isFormRequest(request)) {
     const form = await request.formData();

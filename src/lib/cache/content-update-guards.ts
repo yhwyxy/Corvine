@@ -1,6 +1,11 @@
 import { and, desc, eq, gt, or } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import {
+  defaultContentUpdateGuardIndex,
+  recordGuardToIndex,
+  type ContentUpdateGuardIndex,
+} from './content-update-guard-index.ts';
 
 export type ContentUpdateGuardReason =
   | 'publish'
@@ -48,6 +53,7 @@ export interface ContentUpdateGuardServiceOptions {
   now?: () => Date;
   createId?: () => string;
   defaultTtlSeconds?: number;
+  index?: ContentUpdateGuardIndex;
 }
 
 type ContentUpdateGuardRow = typeof schema.contentUpdateGuards.$inferSelect;
@@ -59,6 +65,7 @@ export function createContentUpdateGuardService(
   const now = options.now ?? (() => new Date());
   const createId = options.createId ?? (() => `content-guard-${crypto.randomUUID()}`);
   const defaultTtlSeconds = options.defaultTtlSeconds ?? 30;
+  const index = options.index ?? defaultContentUpdateGuardIndex;
 
   return {
     async recordGuard(input) {
@@ -79,7 +86,9 @@ export function createContentUpdateGuardService(
       } satisfies typeof schema.contentUpdateGuards.$inferInsert;
 
       await database.db.insert(schema.contentUpdateGuards).values(row);
-      return contentUpdateGuardFromRow(row);
+      const guard = contentUpdateGuardFromRow(row);
+      recordGuardToIndex(index, guard);
+      return guard;
     },
 
     async findActiveGuard(input) {

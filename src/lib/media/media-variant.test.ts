@@ -82,6 +82,45 @@ test('media service creates public variants without exposing the private source 
   assert.equal(row?.objectKey, variant.objectKey);
 });
 
+test('media service marks public variants private and hides them from public lookup', async () => {
+  const { database, service } = await createVariantFixture();
+  const source = await service.createSourceAsset({
+    filename: 'cover.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('source bytes'),
+  });
+  const variant = await service.createPublicVariant({
+    assetId: source.id,
+    variantKey: 'article-1200w',
+  });
+
+  const revoked = await service.markPublicVariantPrivate(source.id, 'article-1200w');
+  const row = await database.db.query.mediaVariants.findFirst({
+    where: eq(schema.mediaVariants.id, variant.id),
+  });
+
+  assert.equal(revoked?.id, variant.id);
+  assert.equal(revoked?.isPublic, false);
+  assert.equal(row?.isPublic, false);
+  assert.equal(await service.getPublicVariant(source.id, 'article-1200w'), undefined);
+});
+
+test('media database migration keeps variants public by default', async () => {
+  const { service } = await createVariantFixture();
+  const source = await service.createSourceAsset({
+    filename: 'cover.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('source bytes'),
+  });
+
+  const variant = await service.createPublicVariant({
+    assetId: source.id,
+    variantKey: 'article-1200w',
+  });
+
+  assert.equal(variant.isPublic, true);
+});
+
 test('media variants build stable object keys and srcsets', () => {
   assert.equal(
     createPublicVariantObjectKey({
@@ -103,6 +142,7 @@ test('media variants build stable object keys and srcsets', () => {
         byteSize: 10,
         width: 720,
         height: 480,
+        isPublic: true,
         createdAt: '2026-07-04T15:00:00.000Z',
       },
       {
@@ -115,10 +155,10 @@ test('media variants build stable object keys and srcsets', () => {
         byteSize: 12,
         width: 1200,
         height: 800,
+        isPublic: true,
         createdAt: '2026-07-04T15:00:00.000Z',
       },
     ]),
     '/media/asset-1/article-720w 720w, /media/asset-1/article-1200w 1200w',
   );
 });
-

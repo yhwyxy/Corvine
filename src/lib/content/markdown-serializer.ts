@@ -1,4 +1,5 @@
 import type { ContentBlock } from './types.ts';
+import { sanitizeContentImageUrl } from './sanitize.ts';
 
 const markdownEscapePattern = /([\\*_{}\[\]()#+\-!|>])/g;
 
@@ -26,8 +27,12 @@ function serializeBlockToMarkdown(block: ContentBlock): string {
       ].join('\n');
     case 'code':
       return serializeCodeBlock(block.text, block.lang);
-    case 'image':
-      return `![${escapeMarkdownLinkText(block.alt ?? '')}](${escapeMarkdownUrl(block.url)})`;
+    case 'image': {
+      const url = sanitizeContentImageUrl(block.url);
+      return url
+        ? `![${escapeMarkdownLinkText(block.alt ?? '')}](${escapeMarkdownUrl(url)})`
+        : '';
+    }
   }
 }
 
