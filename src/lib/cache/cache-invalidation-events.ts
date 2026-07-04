@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue, type JobQueue } from '../jobs/job-queue.ts';
@@ -120,7 +120,12 @@ export function createCacheInvalidationEventService(
           processedAt: null,
           error: null,
         })
-        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .where(
+          and(
+            eq(schema.cacheInvalidationEvents.id, id),
+            inArray(schema.cacheInvalidationEvents.status, ['pending', 'processing']),
+          ),
+        )
         .returning();
 
       return row ? cacheInvalidationEventFromRow(row) : undefined;
@@ -134,7 +139,12 @@ export function createCacheInvalidationEventService(
           processedAt: now().toISOString(),
           error: null,
         })
-        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .where(
+          and(
+            eq(schema.cacheInvalidationEvents.id, id),
+            eq(schema.cacheInvalidationEvents.status, 'processing'),
+          ),
+        )
         .returning();
 
       return row ? cacheInvalidationEventFromRow(row) : undefined;
@@ -148,7 +158,12 @@ export function createCacheInvalidationEventService(
           processedAt: now().toISOString(),
           error,
         })
-        .where(eq(schema.cacheInvalidationEvents.id, id))
+        .where(
+          and(
+            eq(schema.cacheInvalidationEvents.id, id),
+            eq(schema.cacheInvalidationEvents.status, 'processing'),
+          ),
+        )
         .returning();
 
       return row ? cacheInvalidationEventFromRow(row) : undefined;
