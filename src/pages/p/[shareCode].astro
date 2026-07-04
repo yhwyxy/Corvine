@@ -1,6 +1,7 @@
 ---
 import ContentDetail from '../../components/ContentDetail.astro'
 import SiteLayout from '../../layouts/SiteLayout.astro'
+import { createContentUpdateGuardService } from '../../lib/cache/content-update-guards.ts'
 import { createContentShareService } from '../../lib/content/share-service.ts'
 import { getContentDatabase } from '../../lib/db/runtime.ts'
 import {
@@ -11,7 +12,9 @@ import {
 
 const { shareCode } = Astro.params
 const code = shareCode ?? ''
-const shareService = createContentShareService(await getContentDatabase())
+const database = await getContentDatabase()
+const shareService = createContentShareService(database)
+const guardService = createContentUpdateGuardService(database)
 const share = await shareService.getActiveShare(code)
 let access = undefined
 let passwordError = false
@@ -36,9 +39,18 @@ if (!share.passwordProtected && !access) {
 if (share.passwordProtected) {
   applyHeaders(Astro.response, privateCacheHeaders())
 } else if (access) {
-  applyHeaders(Astro.response, sharePageCacheHeaders({
-    shareCode: code,
+  const path = `/p/${share.shareCode}/`
+  const guard = await guardService.findActiveGuard({
     contentId: access.content.id,
+    shareCode: share.shareCode,
+    path,
+  })
+
+  applyHeaders(Astro.response, sharePageCacheHeaders({
+    shareCode: share.shareCode,
+    contentId: access.content.id,
+    version: `share:${share.shareCode}:${access.content.publishedRevisionId ?? access.content.updatedAt}`,
+    guard,
   }))
 }
 
