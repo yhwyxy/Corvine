@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Value } from 'platejs';
 import {
+  appendImageToPlateValue,
   contentBlocksToPlateValue,
   emptyPlateValue,
   plateValueToContentBlocks,
@@ -92,4 +93,24 @@ test('plate editor state keeps empty documents editable and omits empty blocks o
     ]),
     [],
   );
+});
+
+test('plate editor state appends uploaded images as editable image nodes', () => {
+  const value = appendImageToPlateValue(emptyPlateValue, {
+    url: '/api/admin/media/asset-1/source',
+    alt: 'Uploaded image',
+  });
+
+  assert.deepEqual(value, [
+    { type: 'p', children: [{ text: '' }] },
+    {
+      type: 'img',
+      url: '/api/admin/media/asset-1/source',
+      alt: 'Uploaded image',
+      children: [{ text: '' }],
+    },
+  ] satisfies Value);
+  assert.deepEqual(plateValueToContentBlocks(value), [
+    { type: 'image', url: '/api/admin/media/asset-1/source', alt: 'Uploaded image' },
+  ]);
 });

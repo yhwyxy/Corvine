@@ -169,6 +169,30 @@ const tags = JSON.parse(content.tagsJson) as string[]
     line-height: 1.6;
   }
 
+  .admin-editor__image-upload {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.65rem;
+    align-items: center;
+    border: 1px dashed var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface-raised);
+    padding: 0.6rem 0.7rem;
+    color: var(--color-text-secondary);
+    font-size: 0.8125rem;
+  }
+
+  .admin-editor__image-upload input {
+    min-width: 0;
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+
+  .admin-editor__image-upload small {
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
   .admin-editor__surface {
     min-height: 22rem;
     padding: 1rem;
@@ -236,6 +260,10 @@ const tags = JSON.parse(content.tagsJson) as string[]
     }
 
     .admin-editor__inline-fields {
+      grid-template-columns: 1fr;
+    }
+
+    .admin-editor__image-upload {
       grid-template-columns: 1fr;
     }
   }

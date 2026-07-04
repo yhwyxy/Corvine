@@ -132,6 +132,23 @@ export function plateValueToContentBlocks(value: Value): ContentBlock[] {
   return blocks;
 }
 
+export interface AppendImageInput {
+  url: string;
+  alt?: string;
+}
+
+export function appendImageToPlateValue(value: Value, image: AppendImageInput): Value {
+  return [
+    ...value,
+    {
+      type: 'img',
+      url: image.url,
+      alt: image.alt,
+      children: [{ text: '' }],
+    },
+  ] satisfies Value;
+}
+
 function getNodeText(node: PlateNode): string {
   return getChildren(node)
     .map((child) => {

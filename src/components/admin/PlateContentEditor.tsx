@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { Value } from 'platejs';
 import { Plate, PlateContent, usePlateEditor } from 'platejs/react';
 import {
+  appendImageToPlateValue,
   contentBlocksToPlateValue,
   plateValueToContentBlocks,
 } from '../../lib/content/plate-editor-state.ts';
@@ -54,6 +55,9 @@ export default function PlateContentEditor({
   const [value, setValue] = React.useState<Value>(initialValue);
   const [status, setStatus] = React.useState<
     'idle' | 'saving' | 'saved' | 'publishing' | 'published' | 'error'
+  >('idle');
+  const [imageStatus, setImageStatus] = React.useState<
+    'idle' | 'uploading' | 'inserted' | 'error'
   >('idle');
   const [error, setError] = React.useState('');
 
@@ -136,6 +140,39 @@ export default function PlateContentEditor({
     }
 
     setStatus('published');
+  }
+
+  async function uploadImage(file: File) {
+    setImageStatus('uploading');
+    setError('');
+
+    const form = new FormData();
+    form.set('file', file);
+
+    const response = await fetch('/api/admin/media', {
+      method: 'POST',
+      body: form,
+    });
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: 'Image could not be uploaded' }));
+      setError(typeof body.error === 'string' ? body.error : 'Image could not be uploaded');
+      setImageStatus('error');
+      setStatus('error');
+      return;
+    }
+
+    const body = await response.json();
+    const asset = body.asset;
+
+    setValue((current) =>
+      appendImageToPlateValue(current, {
+        url: asset.previewPath,
+        alt: asset.altText ?? asset.filename,
+      }),
+    );
+    setImageStatus('inserted');
+    setStatus('idle');
   }
 
   return (
@@ -267,6 +304,40 @@ export default function PlateContentEditor({
           <span className="admin-editor__label">正文</span>
           <span className="admin-editor__format">Plate document</span>
         </div>
+        <label
+          className="admin-editor__image-upload"
+          onDragOver={(event) => {
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            const file = event.dataTransfer.files.item(0);
+
+            if (file) {
+              void uploadImage(file);
+            }
+          }}
+        >
+          <span>插入图片</span>
+          <input
+            accept="image/*"
+            type="file"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.item(0);
+
+              if (file) {
+                void uploadImage(file);
+                event.currentTarget.value = '';
+              }
+            }}
+          />
+          <small>
+            {imageStatus === 'idle' && '选择或拖入图片'}
+            {imageStatus === 'uploading' && '上传中'}
+            {imageStatus === 'inserted' && '已插入，保存草稿后生效'}
+            {imageStatus === 'error' && '图片上传失败'}
+          </small>
+        </label>
         <Plate
           editor={editor}
           onValueChange={({ value: nextValue }) => {

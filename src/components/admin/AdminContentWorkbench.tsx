@@ -69,6 +69,9 @@ export default function AdminContentWorkbench({
           <a className="admin-workbench__toolbar-action" href={knowledgeTreePath}>
             知识树
           </a>
+          <a className="admin-workbench__toolbar-action" href="/admin/media/">
+            媒体库
+          </a>
         </div>
       </header>
 
