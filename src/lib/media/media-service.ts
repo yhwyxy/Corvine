@@ -19,6 +19,23 @@ export function createMediaService(
   const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
 
   return {
+    async listAssets(): Promise<MediaAsset[]> {
+      const rows = await database.db
+        .select()
+        .from(schema.mediaAssets)
+        .orderBy(schema.mediaAssets.createdAt);
+
+      return rows.map(mediaAssetFromRow);
+    },
+
+    async getAsset(id: string): Promise<MediaAsset | undefined> {
+      const row = await database.db.query.mediaAssets.findFirst({
+        where: eq(schema.mediaAssets.id, id),
+      });
+
+      return row ? mediaAssetFromRow(row) : undefined;
+    },
+
     async createSourceAsset(input: CreateSourceAssetInput): Promise<MediaAsset> {
       const sha256 = await createSha256Digest(input.body);
       const existing = await database.db.query.mediaAssets.findFirst({

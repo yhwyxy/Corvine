@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAdminAuth } from '../auth/admin-auth.ts';
+import { adminSessionCookieName } from '../auth/cookies.ts';
+import {
+  createContentDatabase,
+  migrateContentDatabase,
+  type ContentDatabase,
+} from '../db/client.ts';
+import { createLocalMediaStorage } from './local-storage.ts';
+
+interface MediaApiFixture {
+  database: ContentDatabase;
+  mediaRoot: string;
+  token: string;
+}
+
+function cookiesWithSession(token?: string) {
+  return {
+    get(name: string) {
+      return token && name === adminSessionCookieName ? { value: token } : undefined;
+    },
+  };
+}
+
+async function createMediaApiFixture(): Promise<MediaApiFixture> {
+  const dataDir = await mkdtemp(join(tmpdir(), 'corvine-media-api-'));
+  const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
+  const mediaRoot = join(dataDir, 'media');
+  process.env.TURSO_DATABASE_URL = databaseUrl;
+  process.env.CORVINE_MEDIA_ROOT = mediaRoot;
+  delete process.env.TURSO_AUTH_TOKEN;
+
+  const database = createContentDatabase({ url: databaseUrl });
+  await migrateContentDatabase(database);
+
+  const auth = createAdminAuth(database, {
+    now: () => new Date('2026-07-04T14:00:00.000Z'),
+  });
+  await auth.bootstrapAdmin({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  const login = await auth.login({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  assert.ok(login);
+
+  return {
+    database,
+    mediaRoot,
+    token: login.token,
+  };
+}
+
+test('admin media API rejects unauthenticated uploads with private cache headers', async () => {
+  const route = await import('../../pages/api/admin/media/index.ts');
+  const form = new FormData();
+  form.set('file', new Blob(['image body'], { type: 'image/png' }), 'note.png');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(),
+    request: new Request('http://localhost/api/admin/media', {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+});
+
+test('admin media API uploads a private source file and lists media assets', async () => {
+  const fixture = await createMediaApiFixture();
+  const route = await import('../../pages/api/admin/media/index.ts');
+  const sourceRoute = await import('../../pages/api/admin/media/[id]/source.ts');
+  const form = new FormData();
+  form.set('file', new Blob(['image body'], { type: 'image/png' }), 'Field Note.png');
+  form.set('altText', 'A field note image');
+  form.set('width', '640');
+  form.set('height', '480');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/media', {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(body.asset.filename, 'Field Note.png');
+  assert.equal(body.asset.contentType, 'image/png');
+  assert.equal(body.asset.altText, 'A field note image');
+  assert.equal(body.asset.width, 640);
+  assert.equal(body.asset.height, 480);
+  assert.match(body.asset.sourceObjectKey, /^private\/media\/sources\//);
+  assert.equal(body.asset.previewPath, `/api/admin/media/${body.asset.id}/source`);
+
+  const storage = createLocalMediaStorage({ root: fixture.mediaRoot });
+  assert.deepEqual(
+    await storage.getObject(body.asset.sourceObjectKey),
+    new TextEncoder().encode('image body'),
+  );
+
+  const listResponse = await route.GET({
+    cookies: cookiesWithSession(fixture.token),
+  } as never);
+  const listBody = await listResponse.json();
+
+  assert.equal(listResponse.status, 200);
+  assert.deepEqual(
+    listBody.assets.map((asset: { id: string; previewPath: string }) => ({
+      id: asset.id,
+      previewPath: asset.previewPath,
+    })),
+    [
+      {
+        id: body.asset.id,
+        previewPath: `/api/admin/media/${body.asset.id}/source`,
+      },
+    ],
+  );
+
+  const sourceResponse = await sourceRoute.GET({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: body.asset.id },
+  } as never);
+
+  assert.equal(sourceResponse.status, 200);
+  assert.equal(sourceResponse.headers.get('content-type'), 'image/png');
+  assert.deepEqual(
+    new Uint8Array(await sourceResponse.arrayBuffer()),
+    new TextEncoder().encode('image body'),
+  );
+});
