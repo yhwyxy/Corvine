@@ -1,5 +1,6 @@
 import { desc, eq } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
+import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { canViewContent } from './policy.ts';
@@ -13,6 +14,7 @@ export interface ContentShareServiceOptions {
   now?: () => Date;
   createId?: () => string;
   createShareCode?: () => string;
+  cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
 }
 
 export interface CreateShareInput {
@@ -39,6 +41,8 @@ export function createContentShareService(
   const now = options.now ?? (() => new Date());
   const createId = options.createId ?? (() => `share-${crypto.randomUUID()}`);
   const createShareCode = options.createShareCode ?? createRandomShareCode;
+  const cacheInvalidationEvents =
+    options.cacheInvalidationEvents ?? createCacheInvalidationEventService(database, { now });
 
   return {
     async createShare(contentId: string, input: CreateShareInput = {}): Promise<ContentShare> {
@@ -68,6 +72,17 @@ export function createContentShareService(
       } satisfies typeof schema.contentShares.$inferInsert;
 
       await database.db.insert(schema.contentShares).values(share);
+      await cacheInvalidationEvents.recordEvent({
+        type: 'share_update',
+        contentId,
+        shareCode: share.shareCode,
+        path: getSharePath(share.shareCode),
+        cacheTags: shareInvalidationCacheTags(contentId, share.shareCode),
+        payload: {
+          operation: 'create',
+          contentId,
+        },
+      });
       return contentShareFromRow(share);
     },
 
@@ -159,6 +174,17 @@ export function createContentShareService(
           revokedAt: timestamp,
         })
         .where(eq(schema.contentShares.shareCode, shareCode));
+      await cacheInvalidationEvents.recordEvent({
+        type: 'share_update',
+        contentId: share.contentId,
+        shareCode: share.shareCode,
+        path: getSharePath(share.shareCode),
+        cacheTags: shareInvalidationCacheTags(share.contentId, share.shareCode),
+        payload: {
+          operation: 'revoke',
+          contentId: share.contentId,
+        },
+      });
 
       return contentShareFromRow(revoked);
     },
@@ -238,4 +264,12 @@ function createRandomShareCode(): string {
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replaceAll('=', '');
+}
+
+function getSharePath(shareCode: string): string {
+  return `/p/${shareCode}/`;
+}
+
+function shareInvalidationCacheTags(contentId: string, shareCode: string): string[] {
+  return [`share:${shareCode}`, `content:${contentId}`];
 }

@@ -63,6 +63,20 @@ export const contentShares = sqliteTable('content_shares', {
   revokedAt: text('revoked_at'),
 });
 
+export const cacheInvalidationEvents = sqliteTable('cache_invalidation_events', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  status: text('status').notNull(),
+  contentId: text('content_id'),
+  shareCode: text('share_code'),
+  path: text('path'),
+  cacheTagsJson: text('cache_tags_json').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  createdAt: text('created_at').notNull(),
+  processedAt: text('processed_at'),
+  error: text('error'),
+});
+
 export const publicTagIndex = sqliteTable('public_tag_index', {
   id: text('id').primaryKey(),
   tagSlug: text('tag_slug').notNull(),

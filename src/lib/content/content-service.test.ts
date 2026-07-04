@@ -4,6 +4,7 @@ import {
   createContentDatabase,
   migrateContentDatabase,
 } from '../db/client.ts';
+import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import { createContentRepository } from '../db/content-repository.ts';
 import { createContentService } from './content-service.ts';
 
@@ -210,6 +211,111 @@ test('content service archives published content out of public reads', async () 
   assert.equal(archived.listed, false);
   assert.equal(archived.updatedAt, '2026-07-03T12:00:00.000Z');
   assert.equal(await repository.getContentByTypeAndSlug('dynamic', 'archive-dynamic'), undefined);
+});
+
+test('publishing content records a cache invalidation event for the public path and feeds', async () => {
+  const { database, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'publish-cache-event',
+    title: 'Publish Cache Event',
+    excerpt: 'Publishing should invalidate public caches.',
+    readingMinutes: 2,
+    tags: ['cache'],
+    body: [{ type: 'paragraph', text: 'Cache event body.' }],
+  });
+
+  await service.publishContent(draft.id);
+
+  const events = await createCacheInvalidationEventService(database).listPendingEvents();
+
+  assert.deepEqual(
+    events.map(({ type, status, contentId, shareCode, path, cacheTags, payload }) => ({
+      type,
+      status,
+      contentId,
+      shareCode,
+      path,
+      cacheTags,
+      payload,
+    })),
+    [
+      {
+        type: 'content_update',
+        status: 'pending',
+        contentId: draft.id,
+        shareCode: undefined,
+        path: '/blog/publish-cache-event/',
+        cacheTags: [
+          `content:${draft.id}`,
+          'content-type:post',
+          'slug:post:publish-cache-event',
+          'search',
+          'rss',
+          'sitemap',
+        ],
+        payload: {
+          operation: 'publish',
+          type: 'post',
+          slug: 'publish-cache-event',
+        },
+      },
+    ],
+  );
+});
+
+test('archiving published content records a cache invalidation event for the old public path', async () => {
+  const { database, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'dynamic',
+    slug: 'archive-cache-event',
+    title: 'Archive Cache Event',
+    excerpt: 'Archiving should invalidate public caches.',
+    readingMinutes: 1,
+    tags: ['cache'],
+    body: [{ type: 'paragraph', text: 'Archive cache event body.' }],
+  });
+  await service.publishContent(draft.id);
+  await service.archiveContent(draft.id);
+
+  const events = await createCacheInvalidationEventService(database).listPendingEvents();
+  const archiveEvent = events.find(
+    (event) => event.payload.operation === 'archive' && event.contentId === draft.id,
+  );
+
+  assert.deepEqual(
+    archiveEvent && {
+      type: archiveEvent.type,
+      status: archiveEvent.status,
+      contentId: archiveEvent.contentId,
+      shareCode: archiveEvent.shareCode,
+      path: archiveEvent.path,
+      cacheTags: archiveEvent.cacheTags,
+      payload: archiveEvent.payload,
+    },
+    {
+      type: 'content_update',
+      status: 'pending',
+      contentId: draft.id,
+      shareCode: undefined,
+      path: '/dynamics/archive-cache-event/',
+      cacheTags: [
+        `content:${draft.id}`,
+        'content-type:dynamic',
+        'slug:dynamic:archive-cache-event',
+        'search',
+        'rss',
+        'sitemap',
+      ],
+      payload: {
+        operation: 'archive',
+        type: 'dynamic',
+        slug: 'archive-cache-event',
+      },
+    },
+  );
 });
 
 test('content service updates full draft metadata for admin editing', async () => {

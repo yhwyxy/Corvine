@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAdminAuth } from '../auth/admin-auth.ts';
 import { adminSessionCookieName } from '../auth/cookies.ts';
+import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import {
   createContentDatabase,
   migrateContentDatabase,
@@ -192,6 +193,62 @@ test('admin content API creates default drafts from form posts and redirects to 
   assert.match(response.headers.get('Location') ?? '', /^\/admin\/content\/content-.+\/edit\/$/);
 });
 
+test('admin content publish API records a cache invalidation event', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/[id]/publish.ts');
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug: 'api-publish-cache-event',
+    title: 'API Publish Cache Event',
+    excerpt: 'Publishing through the API should record cache events.',
+    readingMinutes: 2,
+    tags: ['Admin'],
+    body: [{ type: 'paragraph', text: 'API publish cache event body.' }],
+  });
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: draft.id },
+    request: new Request(`http://localhost/api/admin/content/${draft.id}/publish`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  } as never);
+  const events = await createCacheInvalidationEventService(fixture.database).listPendingEvents();
+  const publishEvent = events.find(
+    (event) => event.payload.operation === 'publish' && event.contentId === draft.id,
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    publishEvent && {
+      type: publishEvent.type,
+      contentId: publishEvent.contentId,
+      path: publishEvent.path,
+      cacheTags: publishEvent.cacheTags,
+      payload: publishEvent.payload,
+    },
+    {
+      type: 'content_update',
+      contentId: draft.id,
+      path: '/blog/api-publish-cache-event/',
+      cacheTags: [
+        `content:${draft.id}`,
+        'content-type:post',
+        'slug:post:api-publish-cache-event',
+        'search',
+        'rss',
+        'sitemap',
+      ],
+      payload: {
+        operation: 'publish',
+        type: 'post',
+        slug: 'api-publish-cache-event',
+      },
+    },
+  );
+});
+
 test('admin content archive API moves published content out of public visibility', async () => {
   const fixture = await createAdminContentFixture();
   const route = await import('../../pages/api/admin/content/[id]/archive.ts');
@@ -210,6 +267,13 @@ test('admin content archive API moves published content out of public visibility
   assert.equal(body.content.status, 'archived');
   assert.equal(body.content.visibility, 'private');
   assert.equal(body.content.listed, false);
+
+  const events = await createCacheInvalidationEventService(fixture.database).listPendingEvents();
+  const archiveEvent = events.find(
+    (event) => event.payload.operation === 'archive' && event.contentId === fixture.published.id,
+  );
+  assert.equal(archiveEvent?.type, 'content_update');
+  assert.equal(archiveEvent?.path, '/kb/p/admin-published/');
 });
 
 test('admin content share API creates shares from forms and redirects to the share page', async () => {
@@ -231,6 +295,17 @@ test('admin content share API creates shares from forms and redirects to the sha
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(response.headers.get('Location'), `/admin/content/${content.id}/shares/`);
+
+  const events = await createCacheInvalidationEventService(fixture.database).listPendingEvents();
+  const shareEvent = events.find(
+    (event) => event.payload.operation === 'create' && event.contentId === content.id,
+  );
+  assert.equal(shareEvent?.type, 'share_update');
+  assert.equal(shareEvent?.path, `/p/${shareEvent?.shareCode}/`);
+  assert.deepEqual(shareEvent?.cacheTags, [
+    `share:${shareEvent?.shareCode}`,
+    `content:${content.id}`,
+  ]);
 });
 
 test('admin share revoke API redirects form submissions back to the share page', async () => {
@@ -253,4 +328,12 @@ test('admin share revoke API redirects form submissions back to the share page',
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(response.headers.get('Location'), `/admin/content/${content.id}/shares/`);
+
+  const events = await createCacheInvalidationEventService(fixture.database).listPendingEvents();
+  const revokeEvent = events.find(
+    (event) => event.payload.operation === 'revoke' && event.shareCode === share.shareCode,
+  );
+  assert.equal(revokeEvent?.type, 'share_update');
+  assert.equal(revokeEvent?.contentId, content.id);
+  assert.equal(revokeEvent?.path, `/p/${share.shareCode}/`);
 });

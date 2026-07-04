@@ -98,6 +98,23 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         expires_at TEXT,
         revoked_at TEXT
       )`,
+      `CREATE TABLE IF NOT EXISTS cache_invalidation_events (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        content_id TEXT,
+        share_code TEXT,
+        path TEXT,
+        cache_tags_json TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        processed_at TEXT,
+        error TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS cache_invalidation_events_status_created_idx
+        ON cache_invalidation_events(status, created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS cache_invalidation_events_content_id_idx
+        ON cache_invalidation_events(content_id)`,
       `CREATE TABLE IF NOT EXISTS public_tag_index (
         id TEXT PRIMARY KEY,
         tag_slug TEXT NOT NULL,

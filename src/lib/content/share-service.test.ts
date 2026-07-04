@@ -5,6 +5,7 @@ import {
   createContentDatabase,
   migrateContentDatabase,
 } from '../db/client.ts';
+import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import * as schema from '../db/schema.ts';
 import { createContentService } from './content-service.ts';
 import { createContentShareService } from './share-service.ts';
@@ -170,6 +171,61 @@ test('share service lists shares for one content item in stable reverse id order
         id: 'share-1',
         shareCode: 'share-code-1',
         passwordProtected: false,
+      },
+    ],
+  );
+});
+
+test('share service records cache invalidation events when shares are created and revoked', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture, 'cache-share-flow');
+
+  const share = await fixture.shareService.createShare(contentId);
+  await fixture.shareService.revokeShare(share.shareCode);
+
+  const events = await createCacheInvalidationEventService(fixture.database).listPendingEvents();
+  const shareEvents = events.filter((event) => event.type === 'share_update');
+  const createEvent = shareEvents.find((event) => event.payload.operation === 'create');
+  const revokeEvent = shareEvents.find((event) => event.payload.operation === 'revoke');
+
+  assert.deepEqual(
+    [createEvent, revokeEvent].map((event) =>
+      event
+        ? {
+            type: event.type,
+            status: event.status,
+            contentId: event.contentId,
+            shareCode: event.shareCode,
+            path: event.path,
+            cacheTags: event.cacheTags,
+            payload: event.payload,
+          }
+        : undefined,
+    ),
+    [
+      {
+        type: 'share_update',
+        status: 'pending',
+        contentId,
+        shareCode: share.shareCode,
+        path: `/p/${share.shareCode}/`,
+        cacheTags: [`share:${share.shareCode}`, `content:${contentId}`],
+        payload: {
+          operation: 'create',
+          contentId,
+        },
+      },
+      {
+        type: 'share_update',
+        status: 'pending',
+        contentId,
+        shareCode: share.shareCode,
+        path: `/p/${share.shareCode}/`,
+        cacheTags: [`share:${share.shareCode}`, `content:${contentId}`],
+        payload: {
+          operation: 'revoke',
+          contentId,
+        },
       },
     ],
   );
