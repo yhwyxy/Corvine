@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createContentDatabase, migrateContentDatabase } from '../db/client.ts';
+import {
+  findGuardFromIndex,
+  InMemoryContentUpdateGuardIndex,
+} from './content-update-guard-index.ts';
 import { createContentUpdateGuardService } from './content-update-guards.ts';
 
 async function createGuardFixture(initialNow = '2026-07-04T12:00:00.000Z') {
@@ -47,6 +51,30 @@ test('content update guard service records guards with a default expiry', async 
     createdAt: '2026-07-04T12:00:00.000Z',
     expiresAt: '2026-07-04T12:00:30.000Z',
   });
+});
+
+test('content update guard service records guards to a fast index', async () => {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+  const index = new InMemoryContentUpdateGuardIndex();
+  const service = createContentUpdateGuardService(database, {
+    now: () => new Date('2026-07-04T12:00:00.000Z'),
+    createId: () => 'guard-indexed',
+    index,
+  });
+
+  const guard = await service.recordGuard({
+    reason: 'archive',
+    contentId: 'content-1',
+    path: '/blog/guarded/',
+    cacheTags: ['content:content-1'],
+    version: 'archive:2026-07-04T12:00:00.000Z',
+  });
+
+  assert.deepEqual(
+    findGuardFromIndex(index, { contentId: 'content-1' }, new Date('2026-07-04T12:00:01.000Z')),
+    guard,
+  );
 });
 
 test('content update guard service finds active guards by content share or path', async () => {

@@ -1,6 +1,10 @@
 ---
 import ContentDetail from '../../components/ContentDetail.astro'
 import SiteLayout from '../../layouts/SiteLayout.astro'
+import {
+  defaultContentUpdateGuardIndex,
+  findGuardFromIndex,
+} from '../../lib/cache/content-update-guard-index.ts'
 import { canIndexContent } from '../../lib/content/policy.ts'
 import { createContentService } from '../../lib/content/content-service.ts'
 import { createContentUpdateGuardService } from '../../lib/cache/content-update-guards.ts'
@@ -23,10 +27,13 @@ if (!post) {
 const canonicalPath = `/blog/${post.slug}/`
 const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
 const noindex = !canIndexContent(post)
-const guard = await createContentUpdateGuardService(database).findActiveGuard({
+const guardInput = {
   contentId: post.id,
   path: canonicalPath,
-})
+}
+const guard =
+  findGuardFromIndex(defaultContentUpdateGuardIndex, guardInput) ??
+  await createContentUpdateGuardService(database).findActiveGuard(guardInput)
 
 applyHeaders(Astro.response, contentDetailCacheHeaders({
   contentId: post.id,
