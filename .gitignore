@@ -24,6 +24,7 @@ pnpm-debug.log*
 # local agent skill links
 .aionrs/
 .codex/
+.worktrees/
 
 # jetbrains setting folder
 .idea/
