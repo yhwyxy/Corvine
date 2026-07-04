@@ -140,6 +140,25 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON jobs(status, run_at, priority, created_at, id)`,
       `CREATE INDEX IF NOT EXISTS jobs_lease_expires_idx
         ON jobs(status, lease_expires_at)`,
+      `CREATE TABLE IF NOT EXISTS content_update_guards (
+        id TEXT PRIMARY KEY,
+        reason TEXT NOT NULL,
+        content_id TEXT,
+        share_code TEXT,
+        path TEXT,
+        cache_tags_json TEXT NOT NULL,
+        version TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS content_update_guards_content_expires_idx
+        ON content_update_guards(content_id, expires_at)`,
+      `CREATE INDEX IF NOT EXISTS content_update_guards_share_expires_idx
+        ON content_update_guards(share_code, expires_at)`,
+      `CREATE INDEX IF NOT EXISTS content_update_guards_path_expires_idx
+        ON content_update_guards(path, expires_at)`,
+      `CREATE INDEX IF NOT EXISTS content_update_guards_expires_idx
+        ON content_update_guards(expires_at)`,
       `CREATE TABLE IF NOT EXISTS public_tag_index (
         id TEXT PRIMARY KEY,
         tag_slug TEXT NOT NULL,

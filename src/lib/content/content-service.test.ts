@@ -5,6 +5,7 @@ import {
   migrateContentDatabase,
 } from '../db/client.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
+import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import { createContentRepository } from '../db/content-repository.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
@@ -12,13 +13,24 @@ import { createContentService } from './content-service.ts';
 async function createServiceFixture() {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
+  const now = () => new Date('2026-07-03T12:00:00.000Z');
+  let guardId = 0;
+  const contentUpdateGuards = createContentUpdateGuardService(database, {
+    now,
+    createId: () => {
+      guardId += 1;
+      return `guard-${guardId}`;
+    },
+  });
 
   return {
     database,
     repository: createContentRepository(database),
+    contentUpdateGuards,
     service: createContentService(database, {
-      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      now,
       createId: (prefix) => `${prefix}-fixed`,
+      contentUpdateGuards,
     }),
   };
 }
@@ -215,7 +227,7 @@ test('content service archives published content out of public reads', async () 
 });
 
 test('publishing content records a cache invalidation event for the public path and feeds', async () => {
-  const { database, service } = await createServiceFixture();
+  const { contentUpdateGuards, database, service } = await createServiceFixture();
 
   const draft = await service.createDraft({
     type: 'post',
@@ -302,10 +314,37 @@ test('publishing content records a cache invalidation event for the public path 
       },
     },
   );
+
+  const guards = await contentUpdateGuards.listActiveGuards();
+  const publishGuard = guards.find((guard) => guard.reason === 'publish');
+
+  assert.deepEqual(
+    publishGuard && {
+      reason: publishGuard.reason,
+      contentId: publishGuard.contentId,
+      path: publishGuard.path,
+      cacheTags: publishGuard.cacheTags,
+      version: publishGuard.version,
+    },
+    {
+      reason: 'publish',
+      contentId: draft.id,
+      path: '/blog/publish-cache-event/',
+      cacheTags: [
+        `content:${draft.id}`,
+        'content-type:post',
+        'slug:post:publish-cache-event',
+        'search',
+        'rss',
+        'sitemap',
+      ],
+      version: 'revision-content-fixed-1-fixed',
+    },
+  );
 });
 
 test('archiving published content records a cache invalidation event for the old public path', async () => {
-  const { database, service } = await createServiceFixture();
+  const { contentUpdateGuards, database, service } = await createServiceFixture();
 
   const draft = await service.createDraft({
     type: 'dynamic',
@@ -399,6 +438,24 @@ test('archiving published content records a cache invalidation event for the old
           slug: 'archive-cache-event',
         },
       },
+    },
+  );
+
+  const guards = await contentUpdateGuards.listActiveGuards();
+  const archiveGuard = guards.find((guard) => guard.reason === 'archive');
+
+  assert.deepEqual(
+    archiveGuard && {
+      reason: archiveGuard.reason,
+      contentId: archiveGuard.contentId,
+      path: archiveGuard.path,
+      version: archiveGuard.version,
+    },
+    {
+      reason: 'archive',
+      contentId: draft.id,
+      path: '/dynamics/archive-cache-event/',
+      version: 'archive:2026-07-03T12:00:00.000Z',
     },
   );
 });

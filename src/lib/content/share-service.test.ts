@@ -6,6 +6,7 @@ import {
   migrateContentDatabase,
 } from '../db/client.ts';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
+import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
@@ -14,16 +15,26 @@ import { createContentShareService } from './share-service.ts';
 async function createShareFixture() {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
+  const now = () => new Date('2026-07-03T12:00:00.000Z');
 
   let contentId = 0;
   let revisionId = 0;
   let shareId = 0;
   let shareCodeId = 0;
+  let guardId = 0;
+  const contentUpdateGuards = createContentUpdateGuardService(database, {
+    now,
+    createId: () => {
+      guardId += 1;
+      return `guard-${guardId}`;
+    },
+  });
 
   return {
     database,
+    contentUpdateGuards,
     contentService: createContentService(database, {
-      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      now,
       createId: (prefix) => {
         if (prefix === 'content') {
           contentId += 1;
@@ -37,9 +48,10 @@ async function createShareFixture() {
 
         return `${prefix}-fixed`;
       },
+      contentUpdateGuards,
     }),
     shareService: createContentShareService(database, {
-      now: () => new Date('2026-07-03T12:00:00.000Z'),
+      now,
       createId: () => {
         shareId += 1;
         return `share-${shareId}`;
@@ -48,6 +60,7 @@ async function createShareFixture() {
         shareCodeId += 1;
         return `share-code-${shareCodeId}`;
       },
+      contentUpdateGuards,
     }),
   };
 }
@@ -264,6 +277,38 @@ test('share service records cache invalidation events when shares are created an
             contentId,
           },
         },
+      },
+    ],
+  );
+
+  const guards = await fixture.contentUpdateGuards.listActiveGuards();
+  const shareGuards = guards.filter((guard) => guard.shareCode === share.shareCode);
+
+  assert.deepEqual(
+    shareGuards.map(({ reason, contentId, shareCode, path, cacheTags, version }) => ({
+      reason,
+      contentId,
+      shareCode,
+      path,
+      cacheTags,
+      version,
+    })),
+    [
+      {
+        reason: 'share_revoke',
+        contentId,
+        shareCode: share.shareCode,
+        path: `/p/${share.shareCode}/`,
+        cacheTags: [`share:${share.shareCode}`, `content:${contentId}`],
+        version: `share:${share.shareCode}:revoke:2026-07-03T12:00:00.000Z`,
+      },
+      {
+        reason: 'share_create',
+        contentId,
+        shareCode: share.shareCode,
+        path: `/p/${share.shareCode}/`,
+        cacheTags: [`share:${share.shareCode}`, `content:${contentId}`],
+        version: `share:${share.shareCode}:create:2026-07-03T12:00:00.000Z`,
       },
     ],
   );

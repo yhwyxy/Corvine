@@ -96,6 +96,18 @@ export const jobs = sqliteTable('jobs', {
   lastError: text('last_error'),
 });
 
+export const contentUpdateGuards = sqliteTable('content_update_guards', {
+  id: text('id').primaryKey(),
+  reason: text('reason').notNull(),
+  contentId: text('content_id'),
+  shareCode: text('share_code'),
+  path: text('path'),
+  cacheTagsJson: text('cache_tags_json').notNull(),
+  version: text('version').notNull(),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+});
+
 export const publicTagIndex = sqliteTable('public_tag_index', {
   id: text('id').primaryKey(),
   tagSlug: text('tag_slug').notNull(),
