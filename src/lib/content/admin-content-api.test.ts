@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAdminAuth } from '../auth/admin-auth.ts';
+import { adminSessionCookieName } from '../auth/cookies.ts';
+import {
+  createContentDatabase,
+  migrateContentDatabase,
+} from '../db/client.ts';
+import { createContentService } from './content-service.ts';
+
+function cookiesWithSession(token?: string) {
+  return {
+    get(name: string) {
+      return token && name === adminSessionCookieName ? { value: token } : undefined;
+    },
+  };
+}
+
+async function createAdminContentFixture() {
+  const dataDir = await mkdtemp(join(tmpdir(), 'corvine-admin-content-api-'));
+  const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
+  process.env.TURSO_DATABASE_URL = databaseUrl;
+  delete process.env.TURSO_AUTH_TOKEN;
+
+  const database = createContentDatabase({ url: databaseUrl });
+  await migrateContentDatabase(database);
+
+  let contentId = 0;
+  let revisionId = 0;
+  const contentService = createContentService(database, {
+    now: () => new Date('2026-07-03T12:00:00.000Z'),
+    createId: (prefix) => {
+      if (prefix === 'content') {
+        contentId += 1;
+        return `content-${contentId}`;
+      }
+
+      if (prefix.startsWith('revision-')) {
+        revisionId += 1;
+        return `revision-${revisionId}`;
+      }
+
+      return `${prefix}-fixed`;
+    },
+  });
+
+  const draft = await contentService.createDraft({
+    type: 'post',
+    slug: 'admin-draft',
+    title: 'Admin Draft',
+    excerpt: 'Draft visible to admins.',
+    readingMinutes: 2,
+    tags: ['Draft'],
+    body: [{ type: 'paragraph', text: 'Draft body.' }],
+  });
+  const publishedDraft = await contentService.createDraft({
+    type: 'knowledge',
+    slug: 'admin-published',
+    title: 'Admin Published',
+    excerpt: 'Published visible to admins.',
+    readingMinutes: 3,
+    tags: ['Published'],
+    body: [{ type: 'paragraph', text: 'Published body.' }],
+  });
+  const published = await contentService.publishContent(publishedDraft.id);
+
+  const auth = createAdminAuth(database, {
+    now: () => new Date('2026-07-04T08:00:00.000Z'),
+  });
+  await auth.bootstrapAdmin({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  const login = await auth.login({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  assert.ok(login);
+
+  return {
+    draft,
+    published,
+    token: login.token,
+  };
+}
+
+test('admin content API lists drafts and published content for the workbench', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/index.ts');
+
+  assert.equal(typeof route.GET, 'function');
+
+  const response = await route.GET({
+    cookies: cookiesWithSession(fixture.token),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(
+    body.content.map((item: { id: string; status: string; title: string }) => ({
+      id: item.id,
+      status: item.status,
+      title: item.title,
+    })),
+    [
+      {
+        id: fixture.published.id,
+        status: 'published',
+        title: 'Admin Published',
+      },
+      {
+        id: fixture.draft.id,
+        status: 'draft',
+        title: 'Admin Draft',
+      },
+    ],
+  );
+});

@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
@@ -68,6 +68,18 @@ export function createContentService(
   const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
 
   return {
+    async listAdminContent(): Promise<ContentItem[]> {
+      const rows = await database.db
+        .select()
+        .from(schema.contentItems)
+        .orderBy(
+          desc(sql`coalesce(${schema.contentItems.publishedAt}, ${schema.contentItems.updatedAt})`),
+          desc(schema.contentItems.id),
+        );
+
+      return rows.map(contentItemFromRow);
+    },
+
     async createDraft(input: CreateDraftInput): Promise<ContentItem> {
       const timestamp = now().toISOString();
       const draft: typeof schema.contentItems.$inferInsert = {
