@@ -41,6 +41,7 @@ if (!content) {
 }
 
 const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
+const tags = JSON.parse(content.tagsJson) as string[]
 ---
 
 <SiteLayout title={`编辑 ${content.title}`} description="Corvine admin editor" noindex>
@@ -56,7 +57,15 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
     <PlateContentEditor
       client:load
       contentId={content.id}
+      initialSlug={content.slug}
       initialTitle={content.title}
+      initialSubtitle={content.subtitle ?? undefined}
+      initialExcerpt={content.excerpt}
+      initialReadingMinutes={content.readingMinutes}
+      initialTags={tags}
+      initialCategory={content.category ?? undefined}
+      initialSeries={content.series ?? undefined}
+      initialLocation={content.location ?? undefined}
       initialBlocks={blocks}
     />
   </section>
@@ -101,6 +110,17 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
     gap: 1rem;
   }
 
+  .admin-editor__metadata {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .admin-editor__inline-fields {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
   .admin-editor__field {
     display: grid;
     gap: 0.45rem;
@@ -120,6 +140,8 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
   }
 
   .admin-editor__title,
+  .admin-editor__input,
+  .admin-editor__textarea,
   .admin-editor__surface {
     width: 100%;
     border: 1px solid var(--color-border);
@@ -135,6 +157,18 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
     font-size: 1rem;
   }
 
+  .admin-editor__input,
+  .admin-editor__textarea {
+    padding: 0.6rem 0.7rem;
+    font: inherit;
+    font-size: 0.875rem;
+  }
+
+  .admin-editor__textarea {
+    resize: vertical;
+    line-height: 1.6;
+  }
+
   .admin-editor__surface {
     min-height: 22rem;
     padding: 1rem;
@@ -143,9 +177,12 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
   }
 
   .admin-editor__title:focus,
+  .admin-editor__input:focus,
+  .admin-editor__textarea:focus,
   .admin-editor__surface:focus {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 3px oklch(50% 0.2 8 / 0.12);
+    outline: none;
   }
 
   .admin-editor__actions {
@@ -165,7 +202,24 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
     cursor: pointer;
   }
 
-  .admin-editor__save:disabled {
+  .admin-editor__publish {
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    padding: 0.55rem 0.9rem;
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+
+  .admin-editor__publish:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+
+  .admin-editor__save:disabled,
+  .admin-editor__publish:disabled {
     cursor: wait;
     opacity: 0.65;
   }
@@ -179,6 +233,10 @@ const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
     .admin-editor-page__header {
       align-items: flex-start;
       flex-direction: column;
+    }
+
+    .admin-editor__inline-fields {
+      grid-template-columns: 1fr;
     }
   }
 </style>

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   createAdminWorkbenchCreateActions,
   createAdminWorkbenchRows,
+  createAdminWorkbenchSummary,
+  filterAdminWorkbenchRows,
 } from './admin-workbench.ts';
 import type { ContentItem } from './types.ts';
 
@@ -59,4 +61,72 @@ test('admin workbench exposes create actions for each public content type', () =
       action: '/api/admin/content',
     },
   ]);
+});
+
+test('admin workbench summarizes content for React filters', () => {
+  const publishedKnowledge = {
+    ...content,
+    id: 'content-2',
+    type: 'knowledge',
+    status: 'published',
+    visibility: 'public',
+    listed: true,
+  } satisfies ContentItem;
+  const archivedDynamic = {
+    ...content,
+    id: 'content-3',
+    type: 'dynamic',
+    status: 'archived',
+  } satisfies ContentItem;
+
+  assert.deepEqual(createAdminWorkbenchSummary([content, publishedKnowledge, archivedDynamic]), {
+    total: 3,
+    byStatus: {
+      draft: 1,
+      published: 1,
+      archived: 1,
+    },
+    byType: {
+      post: 1,
+      knowledge: 1,
+      dynamic: 1,
+    },
+  });
+});
+
+test('admin workbench filters rows by status type and search query', () => {
+  const rows = createAdminWorkbenchRows([
+    content,
+    {
+      ...content,
+      id: 'content-2',
+      type: 'knowledge',
+      slug: 'tree-notes',
+      title: 'Knowledge Tree Notes',
+      status: 'published',
+      visibility: 'public',
+      listed: true,
+      excerpt: 'Published knowledge article.',
+      tags: ['Tree'],
+    },
+    {
+      ...content,
+      id: 'content-3',
+      type: 'dynamic',
+      slug: 'daily-log',
+      title: 'Daily Log',
+      status: 'archived',
+      excerpt: 'A short archived update.',
+      tags: ['Log'],
+    },
+  ]);
+
+  assert.deepEqual(
+    filterAdminWorkbenchRows(rows, {
+      status: 'published',
+      type: 'knowledge',
+      query: 'tree',
+    }).map((row) => row.content.id),
+    ['content-2'],
+  );
 });

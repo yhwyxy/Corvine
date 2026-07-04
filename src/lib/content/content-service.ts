@@ -25,6 +25,7 @@ export interface CreateDraftInput {
 }
 
 export interface UpdateDraftInput {
+  slug?: string;
   title?: string;
   excerpt?: string;
   readingMinutes?: number;
@@ -109,6 +110,7 @@ export function createContentService(
     async updateDraft(id: string, input: UpdateDraftInput): Promise<ContentItem> {
       const existing = await getRequiredContent(database, id);
       const update = {
+        slug: existing.status === 'published' ? existing.slug : input.slug ?? existing.slug,
         title: input.title ?? existing.title,
         subtitle: input.subtitle ?? existing.subtitle,
         updatedAt: now().toISOString(),
