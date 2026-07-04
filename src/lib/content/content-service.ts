@@ -129,6 +129,26 @@ export function createContentService(
       return contentItemFromRow({ ...existing, ...update });
     },
 
+    async archiveContent(id: string): Promise<ContentItem> {
+      const existing = await getRequiredContent(database, id);
+      const update = {
+        status: 'archived',
+        visibility: 'private',
+        listed: false,
+        updatedAt: now().toISOString(),
+      };
+
+      await database.db
+        .update(schema.contentItems)
+        .set(update)
+        .where(eq(schema.contentItems.id, id));
+      await database.db
+        .delete(schema.publicTagIndex)
+        .where(eq(schema.publicTagIndex.contentId, id));
+
+      return contentItemFromRow({ ...existing, ...update });
+    },
+
     async publishContent(id: string, publishOptions: PublishOptions = {}) {
       const existing = await getRequiredContent(database, id);
       const oldPath =

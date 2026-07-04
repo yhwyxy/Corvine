@@ -163,3 +163,26 @@ test('publishing writes public tag index from the published snapshot only', asyn
     },
   ]);
 });
+
+test('content service archives published content out of public reads', async () => {
+  const { repository, service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'dynamic',
+    slug: 'archive-dynamic',
+    title: 'Archive Dynamic',
+    excerpt: 'Published content that can be archived.',
+    readingMinutes: 1,
+    tags: ['archive'],
+    body: [{ type: 'paragraph', text: 'Public before archive.' }],
+  });
+  await service.publishContent(draft.id);
+
+  const archived = await service.archiveContent(draft.id);
+
+  assert.equal(archived.status, 'archived');
+  assert.equal(archived.visibility, 'private');
+  assert.equal(archived.listed, false);
+  assert.equal(archived.updatedAt, '2026-07-03T12:00:00.000Z');
+  assert.equal(await repository.getContentByTypeAndSlug('dynamic', 'archive-dynamic'), undefined);
+});

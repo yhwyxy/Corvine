@@ -10,6 +10,13 @@ import {
   migrateContentDatabase,
 } from '../db/client.ts';
 import { createContentService } from './content-service.ts';
+import type { ContentItem } from './types.ts';
+
+interface AdminContentFixture {
+  draft: ContentItem;
+  published: ContentItem;
+  token: string;
+}
 
 function cookiesWithSession(token?: string) {
   return {
@@ -19,7 +26,11 @@ function cookiesWithSession(token?: string) {
   };
 }
 
-async function createAdminContentFixture() {
+async function createAdminContentFixture(): Promise<AdminContentFixture> {
+  if (adminContentFixture) {
+    return adminContentFixture;
+  }
+
   const dataDir = await mkdtemp(join(tmpdir(), 'corvine-admin-content-api-'));
   const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
   process.env.TURSO_DATABASE_URL = databaseUrl;
@@ -80,12 +91,16 @@ async function createAdminContentFixture() {
   });
   assert.ok(login);
 
-  return {
+  adminContentFixture = {
     draft,
     published,
     token: login.token,
   };
+
+  return adminContentFixture;
 }
+
+let adminContentFixture: AdminContentFixture | undefined;
 
 test('admin content API lists drafts and published content for the workbench', async () => {
   const fixture = await createAdminContentFixture();
@@ -119,4 +134,44 @@ test('admin content API lists drafts and published content for the workbench', a
       },
     ],
   );
+});
+
+test('admin content API creates default drafts from form posts and redirects to the editor', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/index.ts');
+
+  const form = new FormData();
+  form.set('type', 'dynamic');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/content', {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.match(response.headers.get('Location') ?? '', /^\/admin\/content\/content-.+\/edit\/$/);
+});
+
+test('admin content archive API moves published content out of public visibility', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/[id]/archive.ts');
+
+  assert.equal(typeof route.POST, 'function');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: fixture.published.id },
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(body.content.id, fixture.published.id);
+  assert.equal(body.content.status, 'archived');
+  assert.equal(body.content.visibility, 'private');
+  assert.equal(body.content.listed, false);
 });
