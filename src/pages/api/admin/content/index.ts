@@ -3,6 +3,7 @@ import { createContentService } from '../../../../lib/content/content-service.ts
 import type { CreateDraftInput } from '../../../../lib/content/content-service.ts';
 import type { PublicContentType } from '../../../../lib/content/types.ts';
 import { requireAdminSession } from '../../../../lib/auth/require-admin.ts';
+import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts';
 import { getContentDatabase } from '../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 
@@ -25,6 +26,12 @@ export const GET: APIRoute = async ({ cookies }) => {
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const session = await requireAdminSession(cookies);
 
   if (!session) {

@@ -194,6 +194,34 @@ test('admin content API creates default drafts from form posts and redirects to 
   assert.match(response.headers.get('Location') ?? '', /^\/admin\/content\/content-.+\/edit\/$/);
 });
 
+test('admin content API rejects cross-site write requests before creating drafts', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/index.ts');
+  const before = await fixture.contentService.listAdminContent();
+
+  const form = new FormData();
+  form.set('type', 'post');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/content', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://evil.test',
+      },
+      body: form,
+    }),
+  } as never);
+  const after = await fixture.contentService.listAdminContent();
+
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(
+    after.map((item) => item.id),
+    before.map((item) => item.id),
+  );
+});
+
 test('admin content publish API records a cache invalidation event', async () => {
   const fixture = await createAdminContentFixture();
   const route = await import('../../pages/api/admin/content/[id]/publish.ts');

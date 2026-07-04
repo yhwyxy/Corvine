@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { requireAdminSession } from '../../../../lib/auth/require-admin.ts';
+import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 import { getMediaService } from '../../../../lib/media/runtime.ts';
 import type { MediaAsset } from '../../../../lib/media/types.ts';
@@ -20,6 +21,12 @@ export const GET: APIRoute = async ({ cookies }) => {
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -78,4 +85,3 @@ function optionalInteger(value: FormDataEntryValue | null): number | undefined {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
-

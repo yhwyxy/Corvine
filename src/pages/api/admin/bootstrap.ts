@@ -1,8 +1,15 @@
 import type { APIRoute } from 'astro';
 import { createAdminAuth } from '../../../lib/auth/admin-auth.ts';
+import { requireSameOriginRequest } from '../../../lib/auth/request-guard.ts';
 import { getContentDatabase } from '../../../lib/db/runtime.ts';
 
-export const POST: APIRoute = async () => {
+export const POST: APIRoute = async ({ request }) => {
+  const forbidden = requireSameOriginRequest(request);
+
+  if (forbidden) {
+    return forbidden;
+  }
+
   const email = process.env.CORVINE_ADMIN_EMAIL;
   const password = process.env.CORVINE_ADMIN_PASSWORD;
 
