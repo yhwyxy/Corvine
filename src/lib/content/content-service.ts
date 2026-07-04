@@ -141,11 +141,17 @@ export function createContentService(
 
     async archiveContent(id: string): Promise<ContentItem> {
       const existing = await getRequiredContent(database, id);
+      const timestamp = now().toISOString();
+      const activeShareCodes = await listActiveShareCodesForContent(
+        database,
+        id,
+        new Date(timestamp),
+      );
       const update = {
         status: 'archived',
         visibility: 'private',
         listed: false,
-        updatedAt: now().toISOString(),
+        updatedAt: timestamp,
       };
 
       await database.db
@@ -160,6 +166,7 @@ export function createContentService(
         contentId: id,
         type: existing.type as PublicContentType,
         slug: existing.slug,
+        shareCodes: activeShareCodes,
       });
       await cacheInvalidationEvents.recordEvent({
         type: 'content_update',
@@ -422,19 +429,43 @@ function contentInvalidationCacheTags({
   type,
   slug,
   previousSlug,
+  shareCodes = [],
 }: {
   contentId: string;
   type: PublicContentType;
   slug: string;
   previousSlug?: string;
+  shareCodes?: string[];
 }): string[] {
   return [
     `content:${contentId}`,
     `content-type:${type}`,
     `slug:${type}:${slug}`,
     previousSlug ? `slug:${type}:${previousSlug}` : undefined,
+    ...shareCodes.map((shareCode) => `share:${shareCode}`),
     'search',
     'rss',
     'sitemap',
   ].filter((tag): tag is string => Boolean(tag));
+}
+
+async function listActiveShareCodesForContent(
+  database: ContentDatabase,
+  contentId: string,
+  at: Date,
+): Promise<string[]> {
+  const rows = await database.db
+    .select()
+    .from(schema.contentShares)
+    .where(eq(schema.contentShares.contentId, contentId));
+
+  return rows
+    .filter((share) => {
+      if (!share.enabled || share.revokedAt) {
+        return false;
+      }
+
+      return !share.expiresAt || Date.parse(share.expiresAt) > at.getTime();
+    })
+    .map((share) => share.shareCode);
 }

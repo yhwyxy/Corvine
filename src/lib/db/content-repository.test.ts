@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
 import {
   createContentDatabase,
   migrateContentDatabase,
@@ -56,6 +57,20 @@ test('content repository resolves active share codes without indexing unlisted c
   assert.deepEqual(indexedKnowledge.map((path) => path.params.slug), [
     'durable-slugs',
   ]);
+});
+
+test('content repository hides active share codes for archived content', async () => {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+  await seedContentDatabase(database);
+  await database.db
+    .update(schema.contentItems)
+    .set({ status: 'archived', visibility: 'private', listed: false })
+    .where(eq(schema.contentItems.id, 'kb-unlisted-field-note'));
+
+  const repository = createContentRepository(database);
+
+  assert.equal(await repository.getContentByShareCode('field-note-7gk2'), undefined);
 });
 
 test('content repository lists public tags and resolves public content by tag snapshot', async () => {

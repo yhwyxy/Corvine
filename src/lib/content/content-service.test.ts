@@ -7,6 +7,7 @@ import {
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
 import { createContentRepository } from '../db/content-repository.ts';
+import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
 import { createContentService } from './content-service.ts';
 
@@ -343,7 +344,7 @@ test('publishing content records a cache invalidation event for the public path 
   );
 });
 
-test('archiving published content records a cache invalidation event for the old public path', async () => {
+test('archiving published content records cache invalidation for public and share surfaces', async () => {
   const { contentUpdateGuards, database, service } = await createServiceFixture();
 
   const draft = await service.createDraft({
@@ -356,6 +357,14 @@ test('archiving published content records a cache invalidation event for the old
     body: [{ type: 'paragraph', text: 'Archive cache event body.' }],
   });
   await service.publishContent(draft.id);
+  await database.db.insert(schema.contentShares).values({
+    id: 'share-archive-cache-event',
+    contentId: draft.id,
+    shareCode: 'archive-share-code',
+    enabled: true,
+    listed: false,
+    passwordProtected: false,
+  });
   const jobQueue = createJobQueue(database);
   const publishJob = await jobQueue.claimNextJob({
     workerId: 'archive-test-worker',
@@ -391,6 +400,7 @@ test('archiving published content records a cache invalidation event for the old
         `content:${draft.id}`,
         'content-type:dynamic',
         'slug:dynamic:archive-cache-event',
+        'share:archive-share-code',
         'search',
         'rss',
         'sitemap',
@@ -428,6 +438,7 @@ test('archiving published content records a cache invalidation event for the old
           `content:${draft.id}`,
           'content-type:dynamic',
           'slug:dynamic:archive-cache-event',
+          'share:archive-share-code',
           'search',
           'rss',
           'sitemap',
@@ -449,12 +460,22 @@ test('archiving published content records a cache invalidation event for the old
       reason: archiveGuard.reason,
       contentId: archiveGuard.contentId,
       path: archiveGuard.path,
+      cacheTags: archiveGuard.cacheTags,
       version: archiveGuard.version,
     },
     {
       reason: 'archive',
       contentId: draft.id,
       path: '/dynamics/archive-cache-event/',
+      cacheTags: [
+        `content:${draft.id}`,
+        'content-type:dynamic',
+        'slug:dynamic:archive-cache-event',
+        'share:archive-share-code',
+        'search',
+        'rss',
+        'sitemap',
+      ],
       version: 'archive:2026-07-03T12:00:00.000Z',
     },
   );
