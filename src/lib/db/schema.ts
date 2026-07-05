@@ -38,6 +38,19 @@ export const contentRevisions = sqliteTable('content_revisions', {
   createdAt: text('created_at').notNull(),
 });
 
+export const contentAnalysis = sqliteTable('content_analysis', {
+  id: text('id').primaryKey(),
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  kind: text('kind').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  resultJson: text('result_json').notNull(),
+  generatedAt: text('generated_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const contentRedirects = sqliteTable('content_redirects', {
   id: text('id').primaryKey(),
   contentId: text('content_id').references(() => contentItems.id),
