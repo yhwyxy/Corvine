@@ -89,3 +89,11 @@ test('implementation status marks admin as a single React SPA shell', () => {
   assert.doesNotMatch(status, /多个私有入口页/);
   assert.doesNotMatch(status, /新增 `\/admin\/jobs\/`、`\/admin\/audit\/`、`\/admin\/settings\/`、`\/admin\/tags\/` 私有入口页/);
 });
+
+test('implementation status records admin tag management closed loop', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  assert.match(status, /Admin tag management closed loop/i);
+  assert.match(status, /public\/internal 标签创建、搜索、编辑、删除影响预览和确认删除/);
+  assert.doesNotMatch(status, /标签.*只有.*数量/);
+});

@@ -5,7 +5,7 @@
 ### Implemented
 
 - Media variant publish gate：上传生成的 image variants 默认 private；发布内容只公开正文引用的 media variant，归档会撤销引用 variant 并清理 public object。
-- Durable tag model：`tags` / `content_tags` 支持 public/internal tag 管理、内容分配、删除影响预览和 public tag index。
+- Admin tag management closed loop：`tags` / `content_tags` 支持 public/internal 标签创建、搜索、编辑、删除影响预览和确认删除；后台 `/admin/tags/` 已接入 React SPA shell，可过滤标签并通过 `/api/admin/tags` 写入闭环保持 private admin cache。
 - Admin React SPA shell：后台 `/admin/**` 现在由 `src/pages/admin/[...slug].astro` 统一校验管理员 session、设置 `private, no-store`，并挂载单个 React `AdminAppShell`；内容工作台、Plate 编辑器、媒体库、任务、审计、设置、标签、版本和分享设置通过 shell route model 与 `/api/admin/shell` 保持同一 SPA 路由边界。
 - AI streaming writing：AI provider 支持 streaming contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in，usage/audit 仍完整记录。
 - Portable Markdown rich blocks：table、Mermaid、math、internal link、custom JSON block 已进入 ContentBlock、Markdown/export、Plate round-trip 和 public renderer。
@@ -34,7 +34,7 @@
 ## Phase 8 Progress
 
 - Media variant publish gate：图片上传会生成 `thumb`、`grid`、`article` 变体，但默认保持 private；发布内容时仅将正文引用的 public media path 对应变体标记为可公开读取，归档仍会撤销引用变体并清理 public object。
-- Durable tag model：新增 `tags` 与 `content_tags`，支持 public/internal tag 管理和内容分配；发布快照、public tag index 与公共内容读取会优先使用 durable public tag，未迁移内容继续兼容 `tagsJson`。
+- Durable tag model and admin management：新增 `tags` 与 `content_tags`，支持 public/internal tag 管理、内容分配、删除影响预览和后台可操作 UI/API；发布快照、public tag index 与公共内容读取会优先使用 durable public tag，未迁移内容继续兼容 `tagsJson`。
 - Admin React SPA shell：后台 `/admin/**` 现在由 `src/pages/admin/[...slug].astro` 统一校验管理员 session、设置 `private, no-store`，并挂载单个 React `AdminAppShell`；内容工作台、Plate 编辑器、媒体库、任务、审计、设置、标签、版本和分享设置通过 shell route model 与 `/api/admin/shell` 保持同一 SPA 路由边界。
 - AI streaming writing：AI provider 新增 `streamText` contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in；非流式 JSON 路径保持兼容，stream 完成后继续记录 usage 与 audit。
 - Portable Markdown rich blocks：`ContentBlock` 覆盖 table、Mermaid、math、internal link 和 custom JSON block；Markdown/export、Plate round-trip 与 public renderer 均使用结构化安全输出，public HTML 跳过 custom payload。
