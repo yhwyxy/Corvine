@@ -324,6 +324,51 @@ export function createContentService(
       }));
     },
 
+    async restoreRevision(contentId: string, revisionId: string): Promise<ContentItem> {
+      const existing = await getRequiredContent(database, contentId);
+      const revision = await database.db.query.contentRevisions.findFirst({
+        where: eq(schema.contentRevisions.id, revisionId),
+      });
+
+      if (!revision || revision.contentId !== contentId) {
+        throw new Error(`Revision not found: ${revisionId}`);
+      }
+
+      const timestamp = now().toISOString();
+      const revisionNo = await nextRevisionNo(database, contentId);
+      const snapshot = {
+        id: createId(`revision-${contentId}-${revisionNo}`),
+        contentId,
+        revisionNo,
+        slug: existing.slug,
+        title: existing.title,
+        contentMd: serializeContentBlocksToMarkdown(JSON.parse(existing.bodyJson) as ContentBlock[]),
+        bodyJson: existing.bodyJson,
+        excerpt: existing.excerpt,
+        readingMinutes: existing.readingMinutes,
+        tagsJson: existing.tagsJson,
+        reason: 'restore',
+        createdAt: timestamp,
+      } satisfies typeof schema.contentRevisions.$inferInsert;
+      const update = {
+        slug: existing.status === 'published' ? existing.slug : revision.slug,
+        title: revision.title,
+        updatedAt: timestamp,
+        excerpt: revision.excerpt,
+        readingMinutes: revision.readingMinutes,
+        tagsJson: revision.tagsJson,
+        bodyJson: revision.bodyJson,
+      };
+
+      await database.db.insert(schema.contentRevisions).values(snapshot);
+      await database.db
+        .update(schema.contentItems)
+        .set(update)
+        .where(eq(schema.contentItems.id, contentId));
+
+      return contentItemFromRow({ ...existing, ...update });
+    },
+
     async resolveRedirect(path: string): Promise<ContentRedirect | undefined> {
       const row = await database.db.query.contentRedirects.findFirst({
         where: eq(schema.contentRedirects.fromPath, path),

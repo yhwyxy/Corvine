@@ -31,9 +31,8 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 - Worker daemon / scheduler runtime，以及后台 job/event 诊断页面。
 - Redis/KV backed guard index 和 rate limiter。
 - 媒体真实 resize/format pipeline、公开 variant 删除任务和对象存储生命周期策略。
-- JSON backup restore dry-run、冲突报告和恢复导入器。
 - 更完整的审计查询界面、保留策略和安全事件告警。
-- AI 摘要、知识图谱分析、revision restore 和 autosave。
+- autosave。
 
 ## Phase 5 Done
 
@@ -56,21 +55,44 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 
 ## Phase 5 Deferred
 
-- JSON backup restore dry-run。
-- 媒体 manifest 导入冲突处理。
-- 版本恢复完整 UI。
 - 真实图谱布局引擎。
 - 流式 AI 编辑器深度集成。
 - 多 provider 管理 UI。
 - 成本告警和配额策略。
 
+## Phase 6 Done
+
+- Stable JSON backup：`exportSiteBackup` 输出 `schemaVersion`、`exportedAt`、`rowCounts` 和稳定排序的内容资产表，包括 content items、revisions、redirects、shares、knowledge nodes、media assets、media variants、content analysis 和 public tag index；share password hash 会被移除，session、password、secret、token 等运行时敏感数据不进入备份。
+- Full Markdown export package：Markdown 离线包覆盖 draft、private、public 和 unlisted 等可迁移内容，每篇包含 id、type、slug、title、status、visibility、listed、revision、tags、createdAt、updatedAt、publishedAt frontmatter，并将媒体引用重写为稳定相对路径。
+- Media package manifest：Markdown 包包含 `media/manifest.json` 和 `attachments/` 路径规划，manifest 记录 asset、variant、source object key、hash 和 attachment path，作为后续导入的媒体事实源。
+- Hardened export API：后台导出 API 需要 admin session 和 same-origin guard，响应使用 `private, no-store`，支持 JSON backup、Markdown package 和单篇导出，并写入 export type、content count、media count 审计信息。
+- Content import dry-run：JSON backup 导入会先生成稳定 dry-run plan，不写数据库；会检查 schemaVersion、重复 id、id/slug 冲突、revision 缺失和 content body 缺失，并输出 create/update/skip/conflict 计数与逐项原因。
+- Media import conflict dry-run：媒体导入以 manifest 为准；同 object key 且同 hash 复用，object key 相同但 hash 不同报告 conflict 并规划新的 asset/object key，禁止覆盖现有媒体，同时输出 Markdown 媒体引用重写计划。
+- Local restore rehearsal：新增 `npm run restore:backup`，默认只 dry-run；在无 conflict 且显式 `--apply --yes` 时写入本地 file database，并通过本地环境保护避免误写生产。
+- Revision restore：后台 service/API 支持从旧 revision 恢复到当前草稿，恢复前创建 `reason='restore'` 的当前草稿快照，且不会修改 `published_revision_id`；API 具备 admin、same-origin 和 audit guard。
+- Public performance guards：公开内容页构建检查禁止引入 admin、Plate、editor 后台入口；媒体图片输出保留尺寸信息并为变体生成 `srcset`/`sizes`，避免首屏无意变重和 CLS 风险。
+
+## Phase 6 Foundation Only
+
+- Restore apply 只恢复数据库中的内容、版本和媒体 metadata；媒体对象二进制复制和跨 bucket 同步尚未实现。
+- 媒体 manifest 导入目前是 dry-run/计划能力，不执行真实对象复制，也不会覆盖已有 object key。
+- Revision restore 已提供 service 和 API，可被现有 revisions UI 调用；尚未新增完整的后台历史版本可视化管理界面。
+- Markdown package 规划 `attachments/` 路径并重写引用，当前导出契约以 manifest 和路径计划为准，不打包远端对象二进制。
+- 公开性能保护以测试和 build artifact 检查为主，尚未接入 Lighthouse CI 或真实 RUM 指标。
+
+## Phase 6 Deferred
+
+- 真实媒体对象迁移、跨存储复制和失败重试。
+- 完整版本历史管理 UI、筛选和批量恢复体验。
+- Lighthouse CI、bundle budget dashboard 和生产 RUM 监控。
+
 ## Verification
 
-Phase 4 收口要求每次最终合并前运行：
+Phase 6 收口要求 Task 9 提交前以及最终合并回 `main` 后运行：
 
 - `npm test`
 - `npm run check`
 - `npm run build`
 - `index_repository`
 
-最近一次 Phase 4 验证在 Task 10 执行后记录到分支提交历史中。
+最近一次 Phase 6 验证记录在 `docs: update phase 6 implementation status` 提交及最终 merge 后的命令输出中。

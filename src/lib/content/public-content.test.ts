@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   canIndexContent,
   canViewContent,
@@ -85,6 +86,8 @@ test('rendered HTML escapes dynamic content and clamps heading levels', () => {
   assert.doesNotMatch(html, /onerror="/);
   assert.match(html, /Hello &lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
   assert.match(html, /src="\/media\/asset-1\/article-1200w"/);
+  assert.match(html, /srcset="\/media\/asset-1\/article-1200w 1200w"/);
+  assert.match(html, /sizes="\(min-width: 768px\) 720px, 100vw"/);
   assert.match(html, /alt="Cover &lt;img&gt;"/);
 });
 
@@ -115,4 +118,28 @@ test('rendered HTML skips unknown blocks and unsafe image URLs', () => {
   assert.doesNotMatch(html, /private-source/);
   assert.doesNotMatch(html, /onerror/);
   assert.match(html, /src="https:\/\/example\.com\/safe\.png"/);
+});
+
+test('public content entrypoints stay free of admin editor bundles', () => {
+  const publicEntrypoints = [
+    'src/pages/blog/[slug].astro',
+    'src/pages/kb/p/[slug].astro',
+    'src/pages/dynamics/[slug].astro',
+    'src/components/content/ContentInsights.astro',
+  ];
+  const forbiddenPatterns = [
+    /components\/admin/,
+    /PlateContentEditor/,
+    /platejs/,
+    /admin-content/,
+    /\/admin\//,
+  ];
+
+  for (const path of publicEntrypoints) {
+    const source = readFileSync(path, 'utf8');
+
+    for (const pattern of forbiddenPatterns) {
+      assert.doesNotMatch(source, pattern, `${path} should not reference ${pattern}`);
+    }
+  }
 });

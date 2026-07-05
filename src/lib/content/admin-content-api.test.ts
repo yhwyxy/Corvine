@@ -447,3 +447,73 @@ test('admin share revoke API redirects form submissions back to the share page',
   assert.equal(revokeAuditLog?.entityType, 'share');
   assert.deepEqual(revokeAuditLog?.metadata, { contentId: content.id });
 });
+
+test('admin content revision restore API restores a revision and records audit', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/[id]/revisions/[revisionId]/restore.ts');
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug: 'api-restore-revision',
+    title: 'API Restore First',
+    excerpt: 'First excerpt.',
+    readingMinutes: 2,
+    tags: ['first'],
+    body: [{ type: 'paragraph', text: 'First body.' }],
+  });
+  const firstPublished = await fixture.contentService.publishContent(draft.id);
+  await fixture.contentService.updateDraft(draft.id, {
+    title: 'API Restore Current',
+    body: [{ type: 'paragraph', text: 'Current body.' }],
+  });
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: draft.id, revisionId: firstPublished.publishedRevisionId },
+    request: new Request(`http://localhost/api/admin/content/${draft.id}/revisions/${firstPublished.publishedRevisionId}/restore`, {
+      method: 'POST',
+    }),
+  } as never);
+  const body = await response.json();
+  const revisions = await fixture.contentService.listRevisions(draft.id);
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const restoreAuditLog = auditLogs.find(
+    (log) => log.action === 'content.revision.restore' && log.entityId === draft.id,
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(body.content.title, 'API Restore First');
+  assert.equal(body.content.publishedRevisionId, firstPublished.publishedRevisionId);
+  assert.equal(revisions[0]?.reason, 'restore');
+  assert.equal(restoreAuditLog?.outcome, 'success');
+  assert.deepEqual(restoreAuditLog?.metadata, {
+    revisionId: firstPublished.publishedRevisionId,
+    snapshotRevisionId: revisions[0]?.id,
+  });
+});
+
+test('admin content revision restore API requires admin and same-origin requests', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/[id]/revisions/[revisionId]/restore.ts');
+
+  const unauthenticated = await route.POST({
+    cookies: cookiesWithSession(),
+    params: { id: fixture.published.id, revisionId: fixture.published.publishedRevisionId },
+    request: new Request('http://localhost/api/admin/content/content-1/revisions/revision-1/restore', {
+      method: 'POST',
+    }),
+  } as never);
+  const crossOrigin = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: fixture.published.id, revisionId: fixture.published.publishedRevisionId },
+    request: new Request('http://localhost/api/admin/content/content-1/revisions/revision-1/restore', {
+      method: 'POST',
+      headers: { Origin: 'http://evil.test' },
+    }),
+  } as never);
+
+  assert.equal(unauthenticated.status, 401);
+  assert.equal(unauthenticated.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(crossOrigin.status, 403);
+  assert.equal(crossOrigin.headers.get('Cache-Control'), 'private, no-store');
+});

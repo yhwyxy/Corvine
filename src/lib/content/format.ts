@@ -106,5 +106,23 @@ function renderImageBlock(block: Extract<ContentBlock, { type: 'image' }>): stri
     return ''
   }
 
-  return `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(block.alt ?? '')}" loading="lazy" decoding="async" />${block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ''}</figure>`
+  const responsiveAttrs = createResponsiveImageAttrs(url)
+
+  return `<figure><img src="${escapeHtml(url)}"${responsiveAttrs} alt="${escapeHtml(block.alt ?? '')}" loading="lazy" decoding="async" />${block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : ''}</figure>`
+}
+
+function createResponsiveImageAttrs(url: string): string {
+  const width = mediaVariantWidth(url)
+
+  if (!width) {
+    return ''
+  }
+
+  return ` srcset="${escapeHtml(url)} ${width}w" sizes="(min-width: 768px) 720px, 100vw"`
+}
+
+function mediaVariantWidth(url: string): number | undefined {
+  const match = /\/media\/[^/]+\/[^/]*?(\d+)w$/.exec(url)
+
+  return match?.[1] ? Number(match[1]) : undefined
 }
