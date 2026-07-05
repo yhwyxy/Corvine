@@ -5,6 +5,7 @@ import { requireSameOriginRequest } from '../../../../../lib/auth/request-guard.
 import { createContentService } from '../../../../../lib/content/content-service.ts';
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
+import { getMediaStorage } from '../../../../../lib/media/runtime.ts';
 
 export const POST: APIRoute = async ({ cookies, params, request }) => {
   const forbidden = requireSameOriginRequest(request);
@@ -30,7 +31,9 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
   }
 
   const database = await getContentDatabase();
-  const service = createContentService(database);
+  const service = createContentService(database, {
+    mediaStorage: getMediaStorage(),
+  });
   const content = await service.archiveContent(params.id);
 
   await createAuditLogService(database).recordAuditLog({

@@ -8,9 +8,11 @@ import {
 import * as schema from '../db/schema.ts';
 import { createMediaService } from './media-service.ts';
 import type { MediaStorage } from './storage.ts';
+import type { MediaVariant } from './types.ts';
 
 class FakeMediaStorage implements MediaStorage {
   readonly writes: Array<{ key: string; body: Uint8Array; contentType: string }> = [];
+  readonly objects = new Map<string, Uint8Array>();
 
   async putObject(input: {
     key: string;
@@ -18,10 +20,46 @@ class FakeMediaStorage implements MediaStorage {
     contentType: string;
   }): Promise<void> {
     this.writes.push(input);
+    this.objects.set(input.key, input.body);
   }
 
-  async getObject(): Promise<Uint8Array> {
-    throw new Error('Not used in this test');
+  async getObject(key: string): Promise<Uint8Array> {
+    const object = this.objects.get(key);
+
+    if (!object) {
+      throw new Error(`Missing object ${key}`);
+    }
+
+    return object;
+  }
+}
+
+class FakeImageVariantProcessor {
+  readonly calls: Array<{ key: string; width: number; contentType: string }> = [];
+
+  async createVariant(input: {
+    body: Uint8Array;
+    width: number;
+    sourceContentType: string;
+  }): Promise<{
+    body: Uint8Array;
+    contentType: string;
+    width: number;
+    height: number;
+  }> {
+    const key = `${input.width}:${input.sourceContentType}`;
+    this.calls.push({
+      key,
+      width: input.width,
+      contentType: input.sourceContentType,
+    });
+
+    return {
+      body: new TextEncoder().encode(`variant:${key}`),
+      contentType: 'image/webp',
+      width: input.width,
+      height: Math.round(input.width / 2),
+    };
   }
 }
 
@@ -94,5 +132,83 @@ test('media service reuses an existing source asset for duplicate bytes', async 
 
   assert.equal(duplicate.id, first.id);
   assert.equal(duplicate.sourceObjectKey, first.sourceObjectKey);
+  assert.equal(storage.writes.length, 1);
+});
+
+test('media service generates public image variants when an image processor is configured', async () => {
+  const { database, storage } = await createMediaFixture();
+  const processor = new FakeImageVariantProcessor();
+  let id = 0;
+  const imageService = createMediaService(database, storage, {
+    now: () => new Date('2026-07-04T12:00:00.000Z'),
+    createId: (prefix) => {
+      id += 1;
+      return `${prefix}-${id}`;
+    },
+    imageVariantProcessor: processor,
+  });
+
+  const asset = await imageService.createSourceAsset({
+    filename: 'Field Note 01.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('png bytes'),
+    width: 1800,
+    height: 900,
+  });
+  const variants = await imageService.listPublicVariants(asset.id);
+
+  assert.deepEqual(
+    variants.map((variant: MediaVariant) => ({
+      key: variant.variantKey,
+      contentType: variant.contentType,
+      width: variant.width,
+      height: variant.height,
+      byteSize: variant.byteSize,
+      body: new TextDecoder().decode(storage.objects.get(variant.objectKey)),
+    })),
+    [
+      {
+        key: 'thumb',
+        contentType: 'image/webp',
+        width: 320,
+        height: 160,
+        byteSize: 21,
+        body: 'variant:320:image/png',
+      },
+      {
+        key: 'grid',
+        contentType: 'image/webp',
+        width: 720,
+        height: 360,
+        byteSize: 21,
+        body: 'variant:720:image/png',
+      },
+      {
+        key: 'article',
+        contentType: 'image/webp',
+        width: 1200,
+        height: 600,
+        byteSize: 22,
+        body: 'variant:1200:image/png',
+      },
+    ],
+  );
+});
+
+test('media service skips variant generation for non-image uploads', async () => {
+  const { database, storage } = await createMediaFixture();
+  const processor = new FakeImageVariantProcessor();
+  const service = createMediaService(database, storage, {
+    imageVariantProcessor: processor,
+  });
+
+  const asset = await service.createSourceAsset({
+    filename: 'notes.pdf',
+    contentType: 'application/pdf',
+    body: new TextEncoder().encode('pdf bytes'),
+  });
+
+  assert.deepEqual(await service.listPublicVariants(asset.id), []);
+  assert.deepEqual(processor.calls, []);
   assert.equal(storage.writes.length, 1);
 });

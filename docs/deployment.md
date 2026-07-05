@@ -76,6 +76,19 @@ Bucket 应保持私有。公开页面只应引用发布流程产生的 public va
 当 `CORVINE_MEDIA_STORAGE=s3` 时，缺少任一必需 S3/R2 变量都会被运行时配置校验报告为
 `missing_s3_storage_env`。
 
+图片上传会通过 `sharp` 生成公开的 WebP variants：
+
+- `thumb`：最长宽度 320px。
+- `grid`：最长宽度 720px。
+- `article`：最长宽度 1200px。
+
+媒体源对象仍写入 private source key；公开页面只读取 `media_variants` 中 `is_public=true`
+的 variant。每个 variant 会记录实际输出的 `contentType`、`byteSize`、`width` 和 `height`。
+非图片上传只保存源对象，不进入 resize pipeline。
+
+归档已发布内容时，正文中引用的公开媒体 variant 会被标记为 private，并在当前 media storage
+后端支持时删除对应 public object。本地存储和 S3/R2 compatible storage 都支持该清理路径。
+
 ## Diagnostics
 
 后台只读诊断入口：

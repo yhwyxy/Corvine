@@ -7,6 +7,7 @@ import {
   extractMediaVariantRefsFromContentBlocks,
   markMediaVariantRefsPrivate,
 } from '../media/media-service.ts';
+import type { MediaStorage } from '../media/storage.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
 import { createPublicTagIndexEntries } from './tags.ts';
 import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
@@ -16,6 +17,7 @@ export interface ContentServiceOptions {
   createId?: (prefix: string) => string;
   cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
   contentUpdateGuards?: ReturnType<typeof createContentUpdateGuardService>;
+  mediaStorage?: MediaStorage;
 }
 
 export interface CreateDraftInput {
@@ -79,6 +81,7 @@ export function createContentService(
     options.cacheInvalidationEvents ?? createCacheInvalidationEventService(database, { now });
   const contentUpdateGuards =
     options.contentUpdateGuards ?? createContentUpdateGuardService(database, { now });
+  const mediaStorage = options.mediaStorage;
 
   return {
     async listAdminContent(): Promise<ContentItem[]> {
@@ -190,10 +193,15 @@ export function createContentService(
         cacheTags,
         version: `archive:${update.updatedAt}`,
       });
-      await revokePublicMediaVariantsForArchivedContent(database, cacheInvalidationEvents, {
-        contentId: id,
-        body: JSON.parse(existing.bodyJson) as ContentBlock[],
-      });
+      await revokePublicMediaVariantsForArchivedContent(
+        database,
+        cacheInvalidationEvents,
+        {
+          contentId: id,
+          body: JSON.parse(existing.bodyJson) as ContentBlock[],
+        },
+        mediaStorage,
+      );
 
       return contentItemFromRow({ ...existing, ...update });
     },
@@ -530,9 +538,10 @@ async function revokePublicMediaVariantsForArchivedContent(
     contentId: string;
     body: ContentBlock[];
   },
+  mediaStorage?: MediaStorage,
 ): Promise<void> {
   const refs = extractMediaVariantRefsFromContentBlocks(input.body);
-  const revokedVariants = await markMediaVariantRefsPrivate(database, refs);
+  const revokedVariants = await markMediaVariantRefsPrivate(database, refs, mediaStorage);
   const revokedKeys = new Set(
     revokedVariants.map((variant) => `${variant.assetId}:${variant.variantKey}`),
   );

@@ -10,9 +10,24 @@ import { createContentUpdateGuardService } from '../cache/content-update-guards.
 import { createContentRepository } from '../db/content-repository.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
+import type { MediaStorage } from '../media/storage.ts';
 import { createContentService } from './content-service.ts';
 
-async function createServiceFixture() {
+class CleanupMediaStorage implements MediaStorage {
+  readonly deletedKeys: string[] = [];
+
+  async putObject(): Promise<void> {}
+
+  async getObject(): Promise<Uint8Array> {
+    throw new Error('Not used in this test');
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    this.deletedKeys.push(key);
+  }
+}
+
+async function createServiceFixture(options: { mediaStorage?: MediaStorage } = {}) {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
   const now = () => new Date('2026-07-03T12:00:00.000Z');
@@ -33,6 +48,7 @@ async function createServiceFixture() {
       now,
       createId: (prefix) => `${prefix}-fixed`,
       contentUpdateGuards,
+      mediaStorage: options.mediaStorage,
     }),
   };
 }
@@ -482,8 +498,9 @@ test('archiving published content records cache invalidation for public and shar
   );
 });
 
-test('archiving published content marks referenced public media variants private', async () => {
-  const { database, service } = await createServiceFixture();
+test('archiving published content marks referenced public media variants private and cleans objects', async () => {
+  const mediaStorage = new CleanupMediaStorage();
+  const { database, service } = await createServiceFixture({ mediaStorage });
 
   await database.db.insert(schema.mediaAssets).values({
     id: 'media-asset-1',
@@ -530,6 +547,9 @@ test('archiving published content marks referenced public media variants private
   const mediaEvent = events.find((event) => event.type === 'media_update');
 
   assert.equal(variant?.isPublic, false);
+  assert.deepEqual(mediaStorage.deletedKeys, [
+    'public/media/variants/media-asset-1/article-1200w.png',
+  ]);
   assert.deepEqual(
     mediaEvent && {
       type: mediaEvent.type,

@@ -48,11 +48,25 @@ export function createS3MediaStorage(options: S3MediaStorageOptions): MediaStora
 
       return new Uint8Array(await response.arrayBuffer());
     },
+
+    async deleteObject(key: string): Promise<void> {
+      const request = createSignedRequest({
+        ...options,
+        method: 'DELETE',
+        key,
+        now: now(),
+      });
+      const response = await fetcher(request);
+
+      if (!response.ok) {
+        throw new Error(`S3 deleteObject failed with status ${response.status}`);
+      }
+    },
   };
 }
 
 interface CreateSignedRequestInput extends Omit<S3MediaStorageOptions, 'fetch' | 'now'> {
-  method: 'GET' | 'PUT';
+  method: 'DELETE' | 'GET' | 'PUT';
   key: string;
   now: Date;
   body?: ArrayBuffer;

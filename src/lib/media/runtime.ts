@@ -1,5 +1,6 @@
 import { getContentDatabase } from '../db/runtime.ts';
 import { assertRuntimeConfig, RuntimeConfigurationError } from '../config/runtime.ts';
+import { createSharpImageVariantProcessor } from './image-variants.ts';
 import { createLocalMediaStorage } from './local-storage.ts';
 import { createMediaService } from './media-service.ts';
 import { createS3MediaStorage } from './s3-storage.ts';
@@ -26,7 +27,9 @@ export function getMediaStorage(): MediaStorage {
 }
 
 export async function getMediaService() {
-  return createMediaService(await getContentDatabase(), getMediaStorage());
+  return createMediaService(await getContentDatabase(), getMediaStorage(), {
+    imageVariantProcessor: createSharpImageVariantProcessor(),
+  });
 }
 
 function requiredEnv(name: string): string {

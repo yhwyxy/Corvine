@@ -15,6 +15,7 @@ import type { MediaStorage, PutMediaObjectInput } from './storage.ts';
 
 class MemoryMediaStorage implements MediaStorage {
   readonly objects = new Map<string, Uint8Array>();
+  readonly deletedKeys: string[] = [];
 
   async putObject(input: PutMediaObjectInput): Promise<void> {
     this.objects.set(input.key, input.body);
@@ -28,6 +29,11 @@ class MemoryMediaStorage implements MediaStorage {
     }
 
     return body;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    this.deletedKeys.push(key);
+    this.objects.delete(key);
   }
 }
 
@@ -82,8 +88,8 @@ test('media service creates public variants without exposing the private source 
   assert.equal(row?.objectKey, variant.objectKey);
 });
 
-test('media service marks public variants private and hides them from public lookup', async () => {
-  const { database, service } = await createVariantFixture();
+test('media service marks public variants private and removes the public object', async () => {
+  const { database, service, storage } = await createVariantFixture();
   const source = await service.createSourceAsset({
     filename: 'cover.png',
     contentType: 'image/png',
@@ -103,6 +109,8 @@ test('media service marks public variants private and hides them from public loo
   assert.equal(revoked?.isPublic, false);
   assert.equal(row?.isPublic, false);
   assert.equal(await service.getPublicVariant(source.id, 'article-1200w'), undefined);
+  assert.deepEqual(storage.deletedKeys, [variant.objectKey]);
+  await assert.rejects(() => storage.getObject(variant.objectKey), /Missing object/);
 });
 
 test('media database migration keeps variants public by default', async () => {
