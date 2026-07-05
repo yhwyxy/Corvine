@@ -32,19 +32,26 @@ class MemoryExportStorage implements MediaStorage {
 async function createExportFixture() {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
+  const idCounts = new Map<string, number>();
+  const createId = (prefix: string) => {
+    const next = (idCounts.get(prefix) ?? 0) + 1;
+    idCounts.set(prefix, next);
+
+    return next === 1 ? `${prefix}-fixed` : `${prefix}-fixed-${next}`;
+  };
 
   return {
     database,
     contentService: createContentService(database, {
       now: () => new Date('2026-07-03T12:00:00.000Z'),
-      createId: (prefix) => `${prefix}-fixed`,
+      createId,
     }),
     exportService: createContentExportService(database, {
       now: () => new Date('2026-07-04T08:00:00.000Z'),
     }),
     mediaService: createMediaService(database, new MemoryExportStorage(), {
       now: () => new Date('2026-07-04T08:00:00.000Z'),
-      createId: (prefix) => `${prefix}-fixed`,
+      createId,
     }),
   };
 }
@@ -204,4 +211,127 @@ test('export service builds a site backup with markdown, json, and media manifes
       variants: [],
     },
   ]);
+});
+
+test('site backup exports a stable JSON contract for all content asset tables', async () => {
+  const { contentService, database, exportService, mediaService } = await createExportFixture();
+
+  const beta = await contentService.createDraft({
+    type: 'post',
+    slug: 'beta-export',
+    title: 'Beta Export',
+    excerpt: 'Beta excerpt.',
+    readingMinutes: 2,
+    tags: ['Beta'],
+    body: [{ type: 'paragraph', text: 'Beta body.' }],
+  });
+  const alpha = await contentService.createDraft({
+    type: 'post',
+    slug: 'alpha-export',
+    title: 'Alpha Export',
+    excerpt: 'Alpha excerpt.',
+    readingMinutes: 1,
+    tags: ['Alpha'],
+    body: [{ type: 'paragraph', text: 'Alpha body.' }],
+  });
+  const alphaPublished = await contentService.publishContent(alpha.id);
+  await mediaService.createSourceAsset({
+    filename: 'zeta.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('zeta'),
+  });
+  await mediaService.createSourceAsset({
+    filename: 'alpha.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('alpha'),
+  });
+  await database.db.insert(schema.contentRedirects).values({
+    id: 'redirect-z',
+    contentId: beta.id,
+    fromPath: '/old-z',
+    toPath: '/new-z',
+    status: 301,
+    createdAt: '2026-07-03T12:00:00.000Z',
+  });
+  await database.db.insert(schema.contentShares).values({
+    id: 'share-z',
+    contentId: beta.id,
+    shareCode: 'share-z',
+    enabled: true,
+    listed: false,
+    passwordProtected: true,
+    passwordHash: 'secret-password-hash',
+    expiresAt: null,
+    revokedAt: null,
+  });
+  await database.db.insert(schema.knowledgeNodes).values({
+    id: 'node-z',
+    parentId: null,
+    type: 'article',
+    title: 'Node Z',
+    slug: 'node-z',
+    sortOrder: 0,
+    contentId: alpha.id,
+    createdAt: '2026-07-03T12:00:00.000Z',
+    updatedAt: '2026-07-03T12:00:00.000Z',
+  });
+  await database.db.insert(schema.contentAnalysis).values({
+    id: 'analysis-z',
+    contentId: alpha.id,
+    kind: 'summary',
+    sourceHash: 'hash-z',
+    resultJson: '{"summary":"Alpha"}',
+    generatedAt: '2026-07-03T12:00:00.000Z',
+    createdAt: '2026-07-03T12:00:00.000Z',
+    updatedAt: '2026-07-03T12:00:00.000Z',
+  });
+  await database.db.insert(schema.publicTagIndex).values({
+    id: 'tag-z',
+    tagSlug: 'alpha',
+    tagName: 'Alpha',
+    contentId: alpha.id,
+    contentType: 'post',
+    contentSlug: 'alpha-export',
+    publishedRevisionId: alphaPublished.publishedRevisionId,
+    publishedAt: alphaPublished.publishedAt,
+  });
+
+  const backup = await exportService.exportSiteBackup();
+
+  assert.equal(backup.jsonBackup.content.schemaVersion, 1);
+  assert.equal(backup.jsonBackup.content.exportedAt, '2026-07-04T08:00:00.000Z');
+  assert.deepEqual(Object.keys(backup.jsonBackup.content.tables), [
+    'contentAnalysis',
+    'contentItems',
+    'contentRedirects',
+    'contentRevisions',
+    'contentShares',
+    'knowledgeNodes',
+    'mediaAssets',
+    'mediaVariants',
+    'publicTagIndex',
+  ]);
+  assert.deepEqual(backup.jsonBackup.content.rowCounts, {
+    contentAnalysis: 1,
+    contentItems: 2,
+    contentRedirects: 1,
+    contentRevisions: 1,
+    contentShares: 1,
+    knowledgeNodes: 1,
+    mediaAssets: 2,
+    mediaVariants: 0,
+    publicTagIndex: 2,
+  });
+  assert.deepEqual(
+    backup.jsonBackup.content.tables.contentItems.map((row) => row.id),
+    ['content-fixed', 'content-fixed-2'],
+  );
+  assert.deepEqual(
+    backup.jsonBackup.content.tables.mediaAssets.map((row) => row.filename),
+    ['alpha.png', 'zeta.png'],
+  );
+  assert.equal('passwordHash' in backup.jsonBackup.content.tables.contentShares[0], false);
+  assert.equal(JSON.stringify(backup.jsonBackup.content).includes('secret-password-hash'), false);
+  assert.equal(JSON.stringify(backup.jsonBackup.content).includes('token_hash'), false);
+  assert.equal(JSON.stringify(backup.jsonBackup.content).includes('password_hash'), false);
 });

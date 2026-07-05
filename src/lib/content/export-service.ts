@@ -52,12 +52,42 @@ export interface SiteExportManifest {
 }
 
 export interface SiteJsonBackup {
+  schemaVersion: 1;
+  exportedAt: string;
+  rowCounts: Record<SiteJsonBackupTableName, number>;
+  tables: {
+    contentAnalysis: Array<typeof schema.contentAnalysis.$inferSelect>;
+    contentItems: Array<typeof schema.contentItems.$inferSelect>;
+    contentRedirects: Array<typeof schema.contentRedirects.$inferSelect>;
+    contentRevisions: Array<typeof schema.contentRevisions.$inferSelect>;
+    contentShares: Array<SiteJsonBackupContentShare>;
+    knowledgeNodes: Array<typeof schema.knowledgeNodes.$inferSelect>;
+    mediaAssets: Array<typeof schema.mediaAssets.$inferSelect>;
+    mediaVariants: Array<typeof schema.mediaVariants.$inferSelect>;
+    publicTagIndex: Array<typeof schema.publicTagIndex.$inferSelect>;
+  };
   contentItems: Array<typeof schema.contentItems.$inferSelect>;
   contentRevisions: Array<typeof schema.contentRevisions.$inferSelect>;
   contentRedirects: Array<typeof schema.contentRedirects.$inferSelect>;
-  contentShares: Array<typeof schema.contentShares.$inferSelect>;
+  contentShares: Array<SiteJsonBackupContentShare>;
   knowledgeNodes: Array<typeof schema.knowledgeNodes.$inferSelect>;
 }
+
+export type SiteJsonBackupTableName =
+  | 'contentAnalysis'
+  | 'contentItems'
+  | 'contentRedirects'
+  | 'contentRevisions'
+  | 'contentShares'
+  | 'knowledgeNodes'
+  | 'mediaAssets'
+  | 'mediaVariants'
+  | 'publicTagIndex';
+
+export type SiteJsonBackupContentShare = Omit<
+  typeof schema.contentShares.$inferSelect,
+  'passwordHash'
+>;
 
 export interface MediaManifest {
   assets: Array<{
@@ -170,6 +200,7 @@ export function createContentExportService(
     async exportSiteBackup(): Promise<SiteExportPackage> {
       const exportedAt = now().toISOString();
       const [
+        contentAnalysis,
         contentItems,
         contentRevisions,
         contentRedirects,
@@ -177,7 +208,9 @@ export function createContentExportService(
         knowledgeNodes,
         mediaAssets,
         mediaVariants,
+        publicTagIndex,
       ] = await Promise.all([
+        database.db.select().from(schema.contentAnalysis),
         database.db.select().from(schema.contentItems),
         database.db.select().from(schema.contentRevisions),
         database.db.select().from(schema.contentRedirects),
@@ -185,7 +218,32 @@ export function createContentExportService(
         database.db.select().from(schema.knowledgeNodes),
         database.db.select().from(schema.mediaAssets),
         database.db.select().from(schema.mediaVariants),
+        database.db.select().from(schema.publicTagIndex),
       ]);
+      const sortedContentAnalysis = sortRowsBy(contentAnalysis, (row) => row.id);
+      const sortedContentItems = sortRowsBy(contentItems, (row) => row.id);
+      const sortedContentRevisions = sortRowsBy(
+        contentRevisions,
+        (row) => `${row.contentId}:${row.revisionNo}:${row.id}`,
+      );
+      const sortedContentRedirects = sortRowsBy(contentRedirects, (row) => row.fromPath);
+      const sortedContentShares = sortRowsBy(
+        contentShares.map(stripContentShareSecrets),
+        (row) => row.shareCode,
+      );
+      const sortedKnowledgeNodes = sortRowsBy(knowledgeNodes, (row) => row.id);
+      const sortedMediaAssets = sortRowsBy(
+        mediaAssets,
+        (row) => `${row.filename}:${row.id}`,
+      );
+      const sortedMediaVariants = sortRowsBy(
+        mediaVariants,
+        (row) => `${row.assetId}:${row.variantKey}:${row.id}`,
+      );
+      const sortedPublicTagIndex = sortRowsBy(
+        publicTagIndex,
+        (row) => `${row.tagSlug}:${row.contentId}:${row.id}`,
+      );
       const markdownFiles = contentItems
         .filter(
           (content) =>
@@ -211,25 +269,49 @@ export function createContentExportService(
         path: 'backup/content.json',
         mediaType: 'application/json',
         content: {
-          contentItems,
-          contentRevisions,
-          contentRedirects,
-          contentShares,
-          knowledgeNodes,
+          schemaVersion: 1 as const,
+          exportedAt,
+          rowCounts: {
+            contentAnalysis: sortedContentAnalysis.length,
+            contentItems: sortedContentItems.length,
+            contentRedirects: sortedContentRedirects.length,
+            contentRevisions: sortedContentRevisions.length,
+            contentShares: sortedContentShares.length,
+            knowledgeNodes: sortedKnowledgeNodes.length,
+            mediaAssets: sortedMediaAssets.length,
+            mediaVariants: sortedMediaVariants.length,
+            publicTagIndex: sortedPublicTagIndex.length,
+          },
+          tables: {
+            contentAnalysis: sortedContentAnalysis,
+            contentItems: sortedContentItems,
+            contentRedirects: sortedContentRedirects,
+            contentRevisions: sortedContentRevisions,
+            contentShares: sortedContentShares,
+            knowledgeNodes: sortedKnowledgeNodes,
+            mediaAssets: sortedMediaAssets,
+            mediaVariants: sortedMediaVariants,
+            publicTagIndex: sortedPublicTagIndex,
+          },
+          contentItems: sortedContentItems,
+          contentRevisions: sortedContentRevisions,
+          contentRedirects: sortedContentRedirects,
+          contentShares: sortedContentShares,
+          knowledgeNodes: sortedKnowledgeNodes,
         },
       };
       const mediaManifest = {
         path: 'media/manifest.json',
         mediaType: 'application/json',
         content: {
-          assets: mediaAssets.map((asset) => ({
+          assets: sortedMediaAssets.map((asset) => ({
             id: asset.id,
             filename: asset.filename,
             contentType: asset.contentType,
             byteSize: asset.byteSize,
             sha256: asset.sha256,
             sourceObjectKey: asset.sourceObjectKey,
-            variants: mediaVariants
+            variants: sortedMediaVariants
               .filter((variant) => variant.assetId === asset.id)
               .map((variant) => ({
                 id: variant.id,
@@ -277,4 +359,16 @@ export function createContentExportService(
       };
     },
   };
+}
+
+function sortRowsBy<T>(rows: T[], getKey: (row: T) => string): T[] {
+  return [...rows].sort((left, right) => getKey(left).localeCompare(getKey(right)));
+}
+
+function stripContentShareSecrets(
+  row: typeof schema.contentShares.$inferSelect,
+): SiteJsonBackupContentShare {
+  const { passwordHash: _passwordHash, ...share } = row;
+
+  return share;
 }
