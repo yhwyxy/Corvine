@@ -9,11 +9,22 @@
 ```bash
 npm test
 npm run check
+npm run check:cloudflare-compat
 npm run build
 npm run performance:budget
 ```
 
 生产运行时必须显式配置 `TURSO_DATABASE_URL`。本地开发仍允许默认 `file:./.data/corvine.sqlite`，避免误报。只读诊断入口为 `GET /api/admin/diagnostics`，需要 admin session，响应使用 `Cache-Control: private, no-store`。
+
+## Cloudflare compatibility smoke check
+
+Cloudflare/edge 相邻部署前运行：
+
+```bash
+npm run check:cloudflare-compat
+```
+
+该脚本是源码级 smoke check，不替代完整 Cloudflare Workers 构建或迁移。它会扫描公开/edge-candidate 路径，拒绝 `bcrypt`、`node:sqlite`、公开 `src/pages` route 直接 `fs` 访问，以及 `src/lib/media/image-variants.ts` 之外的直接 `sharp` 用法。
 
 ## CDN purge provider
 

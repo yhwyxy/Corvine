@@ -7,6 +7,7 @@
 - Admin operations surfaces：新增 `/admin/jobs/`、`/admin/audit/`、`/admin/settings/`、`/admin/tags/` 私有入口页，共用 operations model 与轻量 React panel，聚合现有 jobs、audit、diagnostics、AI status 和 tag service 状态。
 - AI streaming writing：AI provider 新增 `streamText` contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in；非流式 JSON 路径保持兼容，stream 完成后继续记录 usage 与 audit。
 - Portable Markdown rich blocks：`ContentBlock` 覆盖 table、Mermaid、math、internal link 和 custom JSON block；Markdown/export、Plate round-trip 与 public renderer 均使用结构化安全输出，public HTML 跳过 custom payload。
+- Cloudflare compatibility smoke check：新增 `npm run check:cloudflare-compat`，扫描公开/edge-candidate 源码中的 `bcrypt`、`node:sqlite`、公开 pages 直接 `fs` 和非媒体适配层 `sharp` 用法，作为 Cloudflare/edge 相邻部署前的轻量阻断检查。
 
 ## Phase 4 Closeout
 

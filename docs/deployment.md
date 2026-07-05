@@ -10,6 +10,7 @@
 ```bash
 npm test
 npm run check
+npm run check:cloudflare-compat
 npm run build
 ```
 
@@ -31,8 +32,15 @@ Vercel 部署建议：
 
 - Build command：`npm run build`
 - Node.js 版本：`22.12.0` 或更新的 22.x/当前 LTS
-- 部署前在 CI 或本地运行 `npm test` 和 `npm run check`
+- 部署前在 CI 或本地运行 `npm test`、`npm run check` 和 `npm run check:cloudflare-compat`
 - 生产环境不要运行 `npm run restore:backup -- --apply --yes`
+
+## Cloudflare / Edge Smoke Check
+
+Corvine 当前生产目标仍是 Astro Node adapter；`npm run check:cloudflare-compat` 只提供 Cloudflare/edge
+相邻部署前的轻量源码检查，不代表完整 Workers 迁移。脚本会扫描公开/edge-candidate 源码，
+拒绝 `bcrypt`、`node:sqlite`、公开 `src/pages` route 直接 `fs` 访问，以及媒体 variant
+适配层之外的直接 `sharp` 用法。
 
 ## Turso / libSQL
 
