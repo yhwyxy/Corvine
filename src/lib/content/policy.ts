@@ -6,6 +6,41 @@ import type {
   ViewContentInput,
 } from './types.ts';
 
+export type ContentViewer = 'anonymous' | 'admin';
+
+export interface MediaAccessSubject {
+  kind: 'source' | 'variant';
+  isPublic?: boolean;
+}
+
+export interface MediaAccessInput {
+  user?: ContentViewer;
+  media: MediaAccessSubject;
+  share?: ContentShare;
+  now?: Date;
+}
+
+export function canAccessMedia({
+  user = 'anonymous',
+  media,
+  share,
+  now = new Date(),
+}: MediaAccessInput): boolean {
+  if (user === 'admin') {
+    return true;
+  }
+
+  if (media.kind === 'source') {
+    return false;
+  }
+
+  if (media.isPublic) {
+    return true;
+  }
+
+  return Boolean(share && isActiveShareRecord(share, now));
+}
+
 export function canIndexContent(content: ContentItem): boolean {
   return (
     content.status === 'published' &&
@@ -91,11 +126,15 @@ function isActiveShareForContent(
   share: ContentShare | undefined,
   now: Date,
 ): boolean {
-  if (!share) {
+  if (!share || share.contentId !== content.id) {
     return false;
   }
 
-  if (!share.enabled || share.revokedAt || share.contentId !== content.id) {
+  return isActiveShareRecord(share, now);
+}
+
+function isActiveShareRecord(share: ContentShare, now: Date): boolean {
+  if (!share.enabled || share.revokedAt) {
     return false;
   }
 
