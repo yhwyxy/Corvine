@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { requireAdminSession } from '../../../../../lib/auth/require-admin.ts';
+import { canAccessMedia } from '../../../../../lib/content/policy.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 import {
   getMediaService,
@@ -28,7 +29,7 @@ export const GET: APIRoute = async ({ cookies, params }) => {
   const service = await getMediaService();
   const asset = await service.getAsset(id);
 
-  if (!asset) {
+  if (!asset || !canAccessMedia({ user: 'admin', media: { kind: 'source' } })) {
     return Response.json({ error: 'Media asset not found' }, {
       status: 404,
       headers: privateCacheHeaders(),
@@ -43,6 +44,7 @@ export const GET: APIRoute = async ({ cookies, params }) => {
     headers: {
       ...privateCacheHeaders(),
       'Content-Type': asset.contentType,
+      'X-Corvine-Media-Access': 'admin-source-proxy',
     },
   });
 };

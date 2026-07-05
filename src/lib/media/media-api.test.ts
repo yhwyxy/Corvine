@@ -197,6 +197,8 @@ test('admin media API uploads a private source file and lists media assets', asy
 
   assert.equal(sourceResponse.status, 200);
   assert.equal(sourceResponse.headers.get('content-type'), 'image/png');
+  assert.equal(sourceResponse.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(sourceResponse.headers.get('X-Corvine-Media-Access'), 'admin-source-proxy');
   assert.deepEqual(
     new Uint8Array(await sourceResponse.arrayBuffer()),
     pngBytes,
