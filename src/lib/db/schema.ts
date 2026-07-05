@@ -235,6 +235,12 @@ export const rumMetrics = sqliteTable('rum_metrics', {
   createdAt: text('created_at').notNull(),
 });
 
+export const siteSettings = sqliteTable('site_settings', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
