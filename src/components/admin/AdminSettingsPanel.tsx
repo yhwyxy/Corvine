@@ -69,7 +69,7 @@ export default function AdminSettingsPanel({
     markDirty();
   }
 
-  async function saveSettings(event: React.FormEvent) {
+  async function saveSettings(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setStatus('saving');
     setError('');

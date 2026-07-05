@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createContentDatabase, migrateContentDatabase } from '../db/client.ts';
 import { resetContentDatabaseForTesting } from '../db/runtime.ts';
 import { createAdminAuth } from '../auth/admin-auth.ts';
-import { adminSessionCookieName, setAdminSessionCookie } from '../auth/cookies.ts';
+import { setAdminSessionCookie } from '../auth/cookies.ts';
 import { GET, PATCH } from '../../pages/api/admin/settings.ts';
 
 const settingsEndpoint = 'http://localhost/api/admin/settings';
