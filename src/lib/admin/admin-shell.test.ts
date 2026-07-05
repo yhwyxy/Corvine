@@ -144,10 +144,10 @@ test('admin shell route matcher covers design admin routes', () => {
       {
         path: '/admin/tags/',
         key: 'tags',
-        dataKind: 'operations',
+        dataKind: 'tags',
         canonicalPath: '/admin/tags/',
         contentId: undefined,
-        operationKey: 'tags',
+        operationKey: undefined,
         status: 200,
       },
       {
@@ -183,7 +183,7 @@ test('admin shell model exposes stable navigation for one SPA boundary', () => {
       { key: 'jobs', href: '/admin/jobs/', group: 'operations', dataKind: 'operations' },
       { key: 'audit', href: '/admin/audit/', group: 'operations', dataKind: 'operations' },
       { key: 'settings', href: '/admin/settings/', group: 'operations', dataKind: 'operations' },
-      { key: 'tags', href: '/admin/tags/', group: 'operations', dataKind: 'operations' },
+      { key: 'tags', href: '/admin/tags/', group: 'operations', dataKind: 'tags' },
     ],
   );
 });

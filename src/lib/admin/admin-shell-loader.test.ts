@@ -55,9 +55,12 @@ function createDependencies(calls: string[]): AdminShellLoaderDependencies {
       calls.push('media:list');
       return [];
     },
-    getTagCounts: async () => {
-      calls.push('tags:counts');
-      return { public: 2, internal: 1 };
+    listTags: async () => {
+      calls.push('tags:list');
+      return [
+        { name: 'Architecture', slug: 'architecture', visibility: 'public', contentCount: 2 },
+        { name: 'Draft Workflow', slug: 'draft-workflow', visibility: 'internal', contentCount: 1 },
+      ];
     },
   };
 }
@@ -94,19 +97,23 @@ test('admin shell loader returns media payload without loading editor data', asy
   assert.deepEqual(calls, ['media:list']);
 });
 
-test('admin shell loader returns operations payload with tag counts only for tags route', async () => {
+test('admin shell loader returns tags payload with isolated tag data', async () => {
   const calls: string[] = [];
   const pageData = await loadAdminShellPageData('/admin/tags/', createDependencies(calls));
 
-  assert.equal(pageData.payload.kind, 'operations');
-  assert.deepEqual(calls, ['tags:counts']);
+  assert.equal(pageData.payload.kind, 'tags');
+  assert.deepEqual(calls, ['tags:list']);
 
-  if (pageData.payload.kind !== 'operations') {
-    assert.fail('expected operations payload');
+  if (pageData.payload.kind !== 'tags') {
+    assert.fail('expected tags payload');
   }
 
-  assert.equal(pageData.payload.activeKey, 'tags');
-  assert.match(pageData.payload.props.model.routes.at(-1)?.status ?? '', /2 public \/ 1 internal/);
+  assert.deepEqual(pageData.payload.props.summary, {
+    total: 2,
+    public: 1,
+    internal: 1,
+    assignedContent: 3,
+  });
 });
 
 test('admin shell loader returns not-found payload for unknown admin routes', async () => {

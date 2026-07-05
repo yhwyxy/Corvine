@@ -20,6 +20,7 @@ export type AdminShellDataKind =
   | 'shares'
   | 'knowledge'
   | 'media'
+  | 'tags'
   | 'operations'
   | 'not-found';
 
@@ -54,7 +55,6 @@ const operationRoutes = new Map<string, { key: AdminOperationKey; title: string 
   ['jobs', { key: 'jobs', title: '后台任务' }],
   ['audit', { key: 'audit', title: '审计日志' }],
   ['settings', { key: 'settings', title: '站点设置' }],
-  ['tags', { key: 'tags', title: '标签管理' }],
 ]);
 
 export const adminShellNavItems: AdminShellNavItem[] = [
@@ -64,7 +64,7 @@ export const adminShellNavItems: AdminShellNavItem[] = [
   { key: 'jobs', label: '任务', href: '/admin/jobs/', group: 'operations', dataKind: 'operations' },
   { key: 'audit', label: '审计', href: '/admin/audit/', group: 'operations', dataKind: 'operations' },
   { key: 'settings', label: '设置', href: '/admin/settings/', group: 'operations', dataKind: 'operations' },
-  { key: 'tags', label: '标签', href: '/admin/tags/', group: 'operations', dataKind: 'operations' },
+  { key: 'tags', label: '标签', href: '/admin/tags/', group: 'operations', dataKind: 'tags' },
 ];
 
 export function normalizeAdminPath(pathname: string): string {
@@ -142,6 +142,16 @@ export function matchAdminShellRoute(pathname: string): AdminShellRouteMatch {
       pathname: normalized,
       canonicalPath: '/admin/media/',
       title: '媒体库',
+    });
+  }
+
+  if (section === 'tags' && segments.length === 2) {
+    return createMatch({
+      key: 'tags',
+      dataKind: 'tags',
+      pathname: normalized,
+      canonicalPath: '/admin/tags/',
+      title: '标签管理',
     });
   }
 

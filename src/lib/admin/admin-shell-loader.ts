@@ -4,6 +4,7 @@ import type { AdminMediaLibraryProps } from '../../components/admin/AdminMediaLi
 import type { AdminOperationsPanelProps } from '../../components/admin/AdminOperationsPanel.tsx';
 import type { PlateContentEditorProps } from '../../components/admin/PlateContentEditor.tsx';
 import { createAdminOperationsModel, type AdminOperationKey } from '../content/admin-operations.ts';
+import { createAdminTagsPanelProps, type AdminTagsPanelProps } from '../content/admin-tags.ts';
 import {
   createAdminWorkbenchCreateActions,
   createAdminWorkbenchRows,
@@ -11,7 +12,7 @@ import {
 } from '../content/admin-workbench.ts';
 import { createContentService } from '../content/content-service.ts';
 import { createContentShareService } from '../content/share-service.ts';
-import { createTagService } from '../content/tag-service.ts';
+import { createTagService, type ListedTag } from '../content/tag-service.ts';
 import type { ContentBlock, ContentItem } from '../content/types.ts';
 import { getContentDatabase } from '../db/runtime.ts';
 import * as schema from '../db/schema.ts';
@@ -35,6 +36,7 @@ export type AdminShellPayload =
     }
   | { kind: 'knowledge'; title: string; treeApiHref: string }
   | { kind: 'media'; props: AdminMediaLibraryProps }
+  | { kind: 'tags'; props: AdminTagsPanelProps }
   | { kind: 'operations'; props: AdminOperationsPanelProps; activeKey: AdminOperationKey }
   | { kind: 'not-found'; title: string; message: string };
 
@@ -79,7 +81,7 @@ export interface AdminShellLoaderDependencies {
     shares: Extract<AdminShellPayload, { kind: 'shares' }>['shares'];
   }>;
   listMediaRows(): Promise<AdminMediaRow[]>;
-  getTagCounts(): Promise<{ public: number; internal: number }>;
+  listTags(): Promise<ListedTag[]>;
 }
 
 export async function loadAdminShellPageData(
@@ -186,16 +188,29 @@ export async function loadAdminShellPageData(
     return { model, payload: { kind: 'media', props: { initialRows: await dependencies.listMediaRows() } } };
   }
 
-  if (route.dataKind === 'operations' && route.operationKey) {
-    const tagCounts = route.operationKey === 'tags' ? await dependencies.getTagCounts() : undefined;
+  if (route.dataKind === 'tags') {
+    const tags = await dependencies.listTags();
 
+    return {
+      model,
+      payload: {
+        kind: 'tags',
+        props: createAdminTagsPanelProps({
+          tags,
+          filters: { visibility: 'all', query: '' },
+        }),
+      },
+    };
+  }
+
+  if (route.dataKind === 'operations' && route.operationKey) {
     return {
       model,
       payload: {
         kind: 'operations',
         activeKey: route.operationKey,
         props: {
-          model: createAdminOperationsModel({ activeKey: route.operationKey, tagCounts }),
+          model: createAdminOperationsModel({ activeKey: route.operationKey }),
           activeKey: route.operationKey,
         },
       },
@@ -250,17 +265,9 @@ function createRuntimeDependencies(): AdminShellLoaderDependencies {
       const service = await getMediaService();
       return createAdminMediaRows(await service.listAssets());
     },
-    async getTagCounts() {
+    async listTags() {
       const tags = createTagService(await getContentDatabase());
-      const [publicTags, internalTags] = await Promise.all([
-        tags.listTags({ visibility: 'public' }),
-        tags.listTags({ visibility: 'internal' }),
-      ]);
-
-      return {
-        public: publicTags.length,
-        internal: internalTags.length,
-      };
+      return tags.listTags({ visibility: 'all' });
     },
   };
 }
