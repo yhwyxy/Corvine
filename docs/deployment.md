@@ -211,6 +211,49 @@ provider 会分别发送 path 和 tag purge 请求：
 
 公开页面构建阶段有性能保护：公共内容入口不得引入 admin、Plate、editor 后台代码；媒体图片应保留尺寸信息，并对可识别变体输出 `srcset`/`sizes`。
 
+## Performance Budgets And RUM
+
+构建后运行公开 bundle budget 检查：
+
+```bash
+npm run build
+npm run performance:budget
+```
+
+默认预算为公开 JavaScript `80 KB`，可用 `CORVINE_PUBLIC_JS_BUDGET_KB` 或
+`--max-public-js-kb` 覆盖。脚本只检查公开 chunk 命名模式匹配的客户端 JS，并拒绝这些 chunk
+中出现 admin、editor 或 Plate 相关引用；后台编辑器 chunk 不计入公开预算。
+
+Lighthouse 本地验收建议：
+
+```bash
+npm run build
+npm run preview
+```
+
+在 preview URL 上运行 Lighthouse，重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一
+构建产物，并在 Lighthouse 阈值失败时阻断部署。
+
+轻量 RUM endpoint 默认关闭：
+
+- `CORVINE_RUM_ENABLED=true`
+
+开启后，公开页面可向 `POST /api/rum` 发送匿名指标。当前 endpoint 只校验并接受 payload，不写入库：
+
+```json
+{
+  "name": "LCP",
+  "value": 1234,
+  "rating": "good",
+  "path": "/blog/edge-cache-journal/",
+  "id": "metric-id"
+}
+```
+
+允许的指标名为 `CLS`、`FCP`、`INP`、`LCP` 和 `TTFB`。`path` 必须是公开路径，不允许
+`/admin/`、`/api/admin/`、query string 或 hash；payload 中带有 email、user、session、token
+等识别字段会被拒绝。
+
 ## Worker Runtime
 
 后台 worker 可单次运行或 daemon 运行：
