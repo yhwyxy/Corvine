@@ -155,6 +155,40 @@ test('admin jobs API returns recent filtered jobs with private cache headers', a
   ]);
 });
 
+test('admin jobs API returns running failed and lease diagnostics', async () => {
+  const fixture = await createObservabilityFixture();
+  await fixture.database.client.execute({
+    sql: `UPDATE jobs
+      SET status = 'leased', lease_owner = 'worker-a', lease_expires_at = '2026-07-05T15:05:00.000Z'
+      WHERE id = 'job-1'`,
+    args: [],
+  });
+  await fixture.database.client.execute({
+    sql: `UPDATE jobs
+      SET status = 'failed', failed_at = '2026-07-05T15:03:00.000Z', last_error = 'terminal'
+      WHERE id = 'job-2'`,
+    args: [],
+  });
+  const route = await import('../../pages/api/admin/jobs.ts');
+
+  const response = await route.GET({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/jobs'),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.summary, {
+    total: 2,
+    pending: 0,
+    running: 1,
+    leased: 1,
+    failed: 1,
+    retryable: 0,
+    oldestLeaseExpiresAt: '2026-07-05T15:05:00.000Z',
+  });
+});
+
 test('admin audit API returns stable filtered audit logs', async () => {
   const fixture = await createObservabilityFixture();
   const route = await import('../../pages/api/admin/audit.ts');

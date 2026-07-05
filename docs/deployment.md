@@ -87,6 +87,15 @@ GET /api/admin/diagnostics
 该接口要求管理员 session，未登录返回 `401`。响应始终设置 `Cache-Control: private, no-store`，
 并返回数据库、媒体、cache invalidation 和 jobs 的基础状态，以及当前运行时配置 issue。
 
+后台 jobs 诊断入口：
+
+```txt
+GET /api/admin/jobs
+```
+
+除 jobs 列表外，响应包含 `summary`，用于查看 `pending`、`leased`、`running`、`failed`、
+`retryable` 和最早 lease 过期时间。该接口同样要求管理员 session，并使用 private/no-store。
+
 ## Backup Before Deploy
 
 涉及 schema、导入导出或媒体策略变更前，先从后台导出 JSON backup：
@@ -145,3 +154,27 @@ provider 会分别发送 path 和 tag purge 请求：
 `cdn_purge_timeout`，并写入 cache event error 与 job `last_error`，由 job retry/backoff 继续处理。
 
 公开页面构建阶段有性能保护：公共内容入口不得引入 admin、Plate、editor 后台代码；媒体图片应保留尺寸信息，并对可识别变体输出 `srcset`/`sizes`。
+
+## Worker Runtime
+
+后台 worker 可单次运行或 daemon 运行：
+
+```bash
+npm run worker -- --once
+npm run worker
+```
+
+当前 runtime 注册 cache purge worker；它会通过 jobs 表完成 claim、lease、execute、retry backoff
+与 terminal failed 状态流转。daemon 模式在空闲时等待后继续轮询，并处理 `SIGINT`/`SIGTERM`
+优雅退出。
+
+可选变量：
+
+- `CORVINE_WORKER_ID`：worker lease owner，默认自动生成。
+- `CORVINE_WORKER_LEASE_SECONDS`：lease 时长，默认 `30`。
+- `CORVINE_WORKER_RETRY_DELAY_SECONDS`：失败重试间隔，默认 `60`。
+
+可选参数：
+
+- `--once`：只执行一次所有注册 worker。
+- `--idle-delay-ms=1000`：daemon 空闲等待时间。
