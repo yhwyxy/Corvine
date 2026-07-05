@@ -1,5 +1,8 @@
 import type { ContentItem, ContentBlock } from './types.ts'
-import { sanitizeContentImageUrl } from './sanitize.ts'
+import {
+  sanitizeContentImageUrl,
+  sanitizeInternalContentHref,
+} from './sanitize.ts'
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -91,12 +94,55 @@ export function renderBodyToHtml(body: ContentBlock[]): string {
           return renderImageBlock(block)
         case 'quote':
           return `<blockquote>${escapeHtml(block.text)}</blockquote>`
+        case 'table':
+          return renderTableBlock(block)
+        case 'internalLink':
+          return renderInternalLinkBlock(block)
+        case 'mermaid':
+          return `<pre class="mermaid">${escapeHtml(block.text)}</pre>`
+        case 'math':
+          return block.display
+            ? `<div class="math math-display">${escapeHtml(block.text)}</div>`
+            : `<span class="math">${escapeHtml(block.text)}</span>`
+        case 'custom':
+          return ''
         default:
           // 数据库来源的块类型可能超出当前联合类型，运行时静默跳过
           return ''
       }
     })
     .join('\n')
+}
+
+function renderTableBlock(block: Extract<ContentBlock, { type: 'table' }>): string {
+  if (block.headers.length === 0) {
+    return ''
+  }
+
+  const headers = block.headers
+    .map((header) => `<th>${escapeHtml(header)}</th>`)
+    .join('')
+  const rows = block.rows
+    .map((row) => (
+      `<tr>${block.headers
+        .map((_, index) => `<td>${escapeHtml(row[index] ?? '')}</td>`)
+        .join('')}</tr>`
+    ))
+    .join('')
+
+  return `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`
+}
+
+function renderInternalLinkBlock(
+  block: Extract<ContentBlock, { type: 'internalLink' }>,
+): string {
+  const href = sanitizeInternalContentHref(block.href)
+
+  if (!href) {
+    return ''
+  }
+
+  return `<p><a href="${escapeHtml(href)}" data-content-id="${escapeHtml(block.contentId)}">${escapeHtml(block.text)}</a></p>`
 }
 
 function renderImageBlock(block: Extract<ContentBlock, { type: 'image' }>): string {

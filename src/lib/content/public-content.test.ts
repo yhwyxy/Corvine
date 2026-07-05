@@ -120,6 +120,37 @@ test('rendered HTML skips unknown blocks and unsafe image URLs', () => {
   assert.match(html, /src="https:\/\/example\.com\/safe\.png"/);
 });
 
+test('rendered HTML supports portable safe rich blocks', () => {
+  const html = renderBodyToHtml([
+    {
+      type: 'table',
+      headers: ['Name', 'Value'],
+      rows: [['Cache', 'Warm <hit>']],
+    },
+    {
+      type: 'internalLink',
+      contentId: 'content-1',
+      text: 'Related <note>',
+      href: '/kb/p/related/',
+    },
+    {
+      type: 'custom',
+      name: 'raw-html',
+      data: { html: '<script>alert(1)</script>' },
+    },
+  ]);
+
+  assert.match(html, /<table>/);
+  assert.match(html, /<th>Name<\/th>/);
+  assert.match(html, /Warm &lt;hit&gt;/);
+  assert.match(
+    html,
+    /<a href="\/kb\/p\/related\/" data-content-id="content-1">Related &lt;note&gt;<\/a>/,
+  );
+  assert.doesNotMatch(html, /script/);
+  assert.doesNotMatch(html, /raw-html/);
+});
+
 test('public content entrypoints stay free of admin editor bundles', () => {
   const publicEntrypoints = [
     'src/pages/blog/[slug].astro',

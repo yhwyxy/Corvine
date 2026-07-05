@@ -537,5 +537,17 @@ function contentBlockToPlainText(block: ContentBlock): string {
       return block.items.join('\n');
     case 'image':
       return block.alt ?? block.url;
+    case 'table':
+      return [
+        block.headers.join('\t'),
+        ...block.rows.map((row) => row.join('\t')),
+      ].join('\n');
+    case 'mermaid':
+    case 'math':
+      return block.text;
+    case 'internalLink':
+      return `${block.text} (${block.href})`;
+    case 'custom':
+      return JSON.stringify(block.data);
   }
 }

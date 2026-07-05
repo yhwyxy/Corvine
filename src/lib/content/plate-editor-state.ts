@@ -54,6 +54,38 @@ export function contentBlocksToPlateValue(blocks: ContentBlock[]): Value {
           alt: block.alt,
           children: [{ text: '' }],
         };
+      case 'table':
+        return {
+          type: 'table',
+          headers: block.headers,
+          rows: block.rows,
+          children: [{ text: '' }],
+        };
+      case 'mermaid':
+        return {
+          type: 'mermaid',
+          children: [{ text: block.text }],
+        };
+      case 'math':
+        return {
+          type: 'math',
+          display: block.display ?? false,
+          children: [{ text: block.text }],
+        };
+      case 'internalLink':
+        return {
+          type: 'internal_link',
+          contentId: block.contentId,
+          url: block.href,
+          children: [{ text: block.text }],
+        };
+      case 'custom':
+        return {
+          type: 'custom',
+          name: block.name,
+          data: block.data,
+          children: [{ text: '' }],
+        };
     }
   }) satisfies Value;
 }
@@ -121,6 +153,52 @@ export function plateValueToContentBlocks(value: Value): ContentBlock[] {
           });
         }
         break;
+      case 'table': {
+        const headers = readStringArray(plateNode.headers);
+        const rows = readStringRows(plateNode.rows);
+
+        if (headers.length > 0) {
+          blocks.push({ type: 'table', headers, rows });
+        }
+        break;
+      }
+      case 'mermaid':
+        if (text.trim()) {
+          blocks.push({ type: 'mermaid', text });
+        }
+        break;
+      case 'math':
+        if (text.trim()) {
+          blocks.push({
+            type: 'math',
+            text,
+            display: plateNode.display === true,
+          });
+        }
+        break;
+      case 'internal_link':
+        if (
+          text.trim() &&
+          typeof plateNode.contentId === 'string' &&
+          typeof plateNode.url === 'string'
+        ) {
+          blocks.push({
+            type: 'internalLink',
+            contentId: plateNode.contentId,
+            text,
+            href: plateNode.url,
+          });
+        }
+        break;
+      case 'custom':
+        if (typeof plateNode.name === 'string' && isRecord(plateNode.data)) {
+          blocks.push({
+            type: 'custom',
+            name: plateNode.name,
+            data: plateNode.data,
+          });
+        }
+        break;
       default:
         if (text.trim()) {
           blocks.push({ type: 'paragraph', text });
@@ -169,4 +247,20 @@ function readCalloutVariant(value: unknown): 'info' | 'warning' | 'note' {
   return value === 'info' || value === 'warning' || value === 'note'
     ? value
     : 'note';
+}
+
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+function readStringRows(value: unknown): string[][] {
+  return Array.isArray(value)
+    ? value.map(readStringArray).filter((row) => row.length > 0)
+    : [];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

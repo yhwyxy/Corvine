@@ -6,6 +6,7 @@
 - Durable tag model：新增 `tags` 与 `content_tags`，支持 public/internal tag 管理和内容分配；发布快照、public tag index 与公共内容读取会优先使用 durable public tag，未迁移内容继续兼容 `tagsJson`。
 - Admin operations surfaces：新增 `/admin/jobs/`、`/admin/audit/`、`/admin/settings/`、`/admin/tags/` 私有入口页，共用 operations model 与轻量 React panel，聚合现有 jobs、audit、diagnostics、AI status 和 tag service 状态。
 - AI streaming writing：AI provider 新增 `streamText` contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in；非流式 JSON 路径保持兼容，stream 完成后继续记录 usage 与 audit。
+- Portable Markdown rich blocks：`ContentBlock` 覆盖 table、Mermaid、math、internal link 和 custom JSON block；Markdown/export、Plate round-trip 与 public renderer 均使用结构化安全输出，public HTML 跳过 custom payload。
 
 ## Phase 4 Closeout
 
