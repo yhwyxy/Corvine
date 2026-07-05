@@ -87,6 +87,17 @@ GET /api/admin/diagnostics
 该接口要求管理员 session，未登录返回 `401`。响应始终设置 `Cache-Control: private, no-store`，
 并返回数据库、媒体、cache invalidation 和 jobs 的基础状态，以及当前运行时配置 issue。
 
+审计日志入口：
+
+```txt
+GET /api/admin/audit
+```
+
+支持 `action`、`target`、`actor`、`entityType`、`entityId`、`from`、`to`、`limit`、`offset`
+过滤。`format=json` 或 `format=csv` 会返回导出附件，导出时会递归脱敏 metadata 中包含
+`password`、`secret`、`token`、`key` 的字段。审计保留策略由 `AuditLogService.applyRetention`
+执行，支持 dry-run；当前 apply 只清理过期的低价值 `auth.login.success` 记录，保留失败和内容变更类日志。
+
 后台 jobs 诊断入口：
 
 ```txt
