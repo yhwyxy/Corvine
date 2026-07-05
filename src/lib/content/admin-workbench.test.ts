@@ -31,7 +31,7 @@ test('admin workbench rows expose every existing content operation entry', () =>
       content,
       publicPath: undefined,
       actions: {
-        edit: '/admin/content/content-1/edit/',
+        edit: '/admin/content/content-1/',
         publish: '/api/admin/content/content-1/publish',
         revisions: '/admin/content/content-1/revisions/',
         export: '/api/admin/content/content-1/export',

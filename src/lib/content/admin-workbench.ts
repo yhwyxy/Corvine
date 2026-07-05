@@ -40,7 +40,7 @@ export function createAdminWorkbenchRows(content: ContentItem[]): AdminWorkbench
     content: item,
     publicPath: canIndexContent(item) ? getPublicPath(item) : undefined,
     actions: {
-      edit: `/admin/content/${item.id}/edit/`,
+      edit: `/admin/content/${item.id}/`,
       publish: `/api/admin/content/${item.id}/publish`,
       revisions: `/admin/content/${item.id}/revisions/`,
       export: `/api/admin/content/${item.id}/export`,
