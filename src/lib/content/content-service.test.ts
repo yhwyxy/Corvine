@@ -10,13 +10,21 @@ import { createContentUpdateGuardService } from '../cache/content-update-guards.
 import { createContentRepository } from '../db/content-repository.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
+import { createMediaService } from '../media/media-service.ts';
 import type { MediaStorage } from '../media/storage.ts';
 import { createContentService } from './content-service.ts';
 
 class CleanupMediaStorage implements MediaStorage {
   readonly deletedKeys: string[] = [];
+  readonly objects = new Map<string, Uint8Array>();
 
-  async putObject(): Promise<void> {}
+  async putObject(input: {
+    key: string;
+    body: Uint8Array;
+    contentType: string;
+  }): Promise<void> {
+    this.objects.set(input.key, input.body);
+  }
 
   async getObject(): Promise<Uint8Array> {
     throw new Error('Not used in this test');
@@ -24,6 +32,26 @@ class CleanupMediaStorage implements MediaStorage {
 
   async deleteObject(key: string): Promise<void> {
     this.deletedKeys.push(key);
+  }
+}
+
+class TestImageVariantProcessor {
+  async createVariant(input: {
+    body: Uint8Array;
+    width: number;
+    sourceContentType: string;
+  }): Promise<{
+    body: Uint8Array;
+    contentType: string;
+    width: number;
+    height: number;
+  }> {
+    return {
+      body: new TextEncoder().encode(`variant:${input.width}:${input.sourceContentType}`),
+      contentType: 'image/webp',
+      width: input.width,
+      height: Math.round(input.width / 2),
+    };
   }
 }
 
@@ -225,6 +253,44 @@ test('publishing writes public tag index from the published snapshot only', asyn
       content_type: 'post',
     },
   ]);
+});
+
+test('publishing content makes referenced media variants publicly readable', async () => {
+  const mediaStorage = new CleanupMediaStorage();
+  const fixture = await createServiceFixture({ mediaStorage });
+  let mediaId = 0;
+  const media = await createMediaService(fixture.database, mediaStorage, {
+    createId: (prefix) => {
+      mediaId += 1;
+      return `${prefix}-${mediaId}`;
+    },
+    imageVariantProcessor: new TestImageVariantProcessor(),
+  }).createSourceAsset({
+    filename: 'cover.jpg',
+    contentType: 'image/jpeg',
+    body: new TextEncoder().encode('jpeg bytes'),
+  });
+
+  const draft = await fixture.service.createDraft({
+    type: 'post',
+    slug: 'media-gate',
+    title: 'Media gate',
+    excerpt: 'Media variants should publish with content.',
+    readingMinutes: 1,
+    tags: ['media'],
+    body: [{ type: 'image', url: `/media/${media.id}/article`, alt: 'Cover' }],
+  });
+  await fixture.service.publishContent(draft.id);
+
+  const publicVariants = await createMediaService(
+    fixture.database,
+    mediaStorage,
+  ).listPublicVariants(media.id);
+
+  assert.deepEqual(
+    publicVariants.map((variant) => variant.variantKey),
+    ['article'],
+  );
 });
 
 test('content service archives published content out of public reads', async () => {

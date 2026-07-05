@@ -1,5 +1,9 @@
 # Implementation Status
 
+## Phase 8 Progress
+
+- Media variant publish gate：图片上传会生成 `thumb`、`grid`、`article` 变体，但默认保持 private；发布内容时仅将正文引用的 public media path 对应变体标记为可公开读取，归档仍会撤销引用变体并清理 public object。
+
 ## Phase 4 Closeout
 
 Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundation 推进到可运行安全闭环。本阶段保持 KISS/YAGNI：优先把高风险路径纳入一致的服务、任务、测试和审计模型；外部 CDN、Redis/KV、多实例协调和完整后台诊断 UI 留给后续阶段。

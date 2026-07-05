@@ -8,7 +8,6 @@ import {
 import * as schema from '../db/schema.ts';
 import { createMediaService } from './media-service.ts';
 import type { MediaStorage } from './storage.ts';
-import type { MediaVariant } from './types.ts';
 
 class FakeMediaStorage implements MediaStorage {
   readonly writes: Array<{ key: string; body: Uint8Array; contentType: string }> = [];
@@ -135,7 +134,7 @@ test('media service reuses an existing source asset for duplicate bytes', async 
   assert.equal(storage.writes.length, 1);
 });
 
-test('media service generates public image variants when an image processor is configured', async () => {
+test('media service generates private image variants when an image processor is configured', async () => {
   const { database, storage } = await createMediaFixture();
   const processor = new FakeImageVariantProcessor();
   let id = 0;
@@ -155,15 +154,19 @@ test('media service generates public image variants when an image processor is c
     width: 1800,
     height: 900,
   });
-  const variants = await imageService.listPublicVariants(asset.id);
+  const variants = await database.db.query.mediaVariants.findMany({
+    where: eq(schema.mediaVariants.assetId, asset.id),
+    orderBy: schema.mediaVariants.width,
+  });
 
   assert.deepEqual(
-    variants.map((variant: MediaVariant) => ({
+    variants.map((variant) => ({
       key: variant.variantKey,
       contentType: variant.contentType,
       width: variant.width,
       height: variant.height,
       byteSize: variant.byteSize,
+      isPublic: variant.isPublic,
       body: new TextDecoder().decode(storage.objects.get(variant.objectKey)),
     })),
     [
@@ -173,6 +176,7 @@ test('media service generates public image variants when an image processor is c
         width: 320,
         height: 160,
         byteSize: 21,
+        isPublic: false,
         body: 'variant:320:image/png',
       },
       {
@@ -181,6 +185,7 @@ test('media service generates public image variants when an image processor is c
         width: 720,
         height: 360,
         byteSize: 21,
+        isPublic: false,
         body: 'variant:720:image/png',
       },
       {
@@ -189,10 +194,34 @@ test('media service generates public image variants when an image processor is c
         width: 1200,
         height: 600,
         byteSize: 22,
+        isPublic: false,
         body: 'variant:1200:image/png',
       },
     ],
   );
+});
+
+test('media service keeps generated image variants private until publish', async () => {
+  const { database, storage } = await createMediaFixture();
+  const processor = new FakeImageVariantProcessor();
+  let id = 0;
+  const imageService = createMediaService(database, storage, {
+    now: () => new Date('2026-07-04T12:00:00.000Z'),
+    createId: (prefix) => {
+      id += 1;
+      return `${prefix}-${id}`;
+    },
+    imageVariantProcessor: processor,
+  });
+
+  const asset = await imageService.createSourceAsset({
+    filename: 'draft.jpg',
+    contentType: 'image/jpeg',
+    body: new TextEncoder().encode('jpeg bytes'),
+  });
+  const publicVariants = await imageService.listPublicVariants(asset.id);
+
+  assert.deepEqual(publicVariants, []);
 });
 
 test('media service skips variant generation for non-image uploads', async () => {

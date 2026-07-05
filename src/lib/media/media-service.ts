@@ -186,6 +186,7 @@ export function createMediaService(
         contentType: asset.contentType,
         width: input.width ?? asset.width ?? undefined,
         height: input.height ?? asset.height ?? undefined,
+        isPublic: true,
       });
     },
 
@@ -220,6 +221,7 @@ export function createMediaService(
     contentType: string;
     width?: number | null;
     height?: number | null;
+    isPublic?: boolean;
   }): Promise<MediaVariant> {
     const objectKey = createPublicVariantObjectKey({
       assetId: input.asset.id,
@@ -235,7 +237,7 @@ export function createMediaService(
       byteSize: input.body.byteLength,
       width: input.width ?? null,
       height: input.height ?? null,
-      isPublic: true,
+      isPublic: input.isPublic ?? false,
       createdAt: now().toISOString(),
     };
 
@@ -250,7 +252,7 @@ export function createMediaService(
       ...row,
       width: row.width ?? null,
       height: row.height ?? null,
-      isPublic: row.isPublic ?? true,
+      isPublic: row.isPublic ?? false,
     });
   }
 }
@@ -272,6 +274,33 @@ export function extractMediaVariantRefsFromContentBlocks(
   }
 
   return [...refs.values()];
+}
+
+export async function markMediaVariantRefsPublic(
+  database: ContentDatabase,
+  blocks: ContentBlock[],
+): Promise<MediaVariant[]> {
+  const published: MediaVariant[] = [];
+
+  for (const ref of extractMediaVariantRefsFromContentBlocks(blocks)) {
+    const [row] = await database.db
+      .update(schema.mediaVariants)
+      .set({ isPublic: true })
+      .where(
+        and(
+          eq(schema.mediaVariants.assetId, ref.assetId),
+          eq(schema.mediaVariants.variantKey, ref.variantKey),
+          eq(schema.mediaVariants.isPublic, false),
+        ),
+      )
+      .returning();
+
+    if (row) {
+      published.push(mediaVariantFromRow(row));
+    }
+  }
+
+  return published;
 }
 
 export async function markMediaVariantRefsPrivate(

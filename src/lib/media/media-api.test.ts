@@ -153,19 +153,19 @@ test('admin media API uploads a private source file and lists media assets', asy
       {
         key: 'thumb',
         contentType: 'image/webp',
-        isPublic: true,
+        isPublic: false,
         hasBody: true,
       },
       {
         key: 'grid',
         contentType: 'image/webp',
-        isPublic: true,
+        isPublic: false,
         hasBody: true,
       },
       {
         key: 'article',
         contentType: 'image/webp',
-        isPublic: true,
+        isPublic: false,
         hasBody: true,
       },
     ],

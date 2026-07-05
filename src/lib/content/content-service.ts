@@ -5,6 +5,7 @@ import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import {
   extractMediaVariantRefsFromContentBlocks,
+  markMediaVariantRefsPublic,
   markMediaVariantRefsPrivate,
 } from '../media/media-service.ts';
 import type { MediaStorage } from '../media/storage.ts';
@@ -297,6 +298,10 @@ export function createContentService(
         publishedAt: existing.publishedAt ?? timestamp,
         tags: JSON.parse(revision.tagsJson) as string[],
       });
+      await markMediaVariantRefsPublic(
+        database,
+        JSON.parse(revision.bodyJson) as ContentBlock[],
+      );
 
       if (oldPath && oldPath !== newPath) {
         await database.db
