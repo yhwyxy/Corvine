@@ -29,7 +29,10 @@ export const PATCH: APIRoute = async ({ cookies, params, request }) => {
   }
 
   const service = createContentService(await getContentDatabase());
-  const content = await service.updateDraft(params.id, await request.json());
+  const payload = await request.json();
+  const content = payload.reason === 'autosave'
+    ? await service.autosaveDraft(params.id, payload)
+    : await service.updateDraft(params.id, payload);
 
   return Response.json({ content }, {
     headers: privateCacheHeaders(),

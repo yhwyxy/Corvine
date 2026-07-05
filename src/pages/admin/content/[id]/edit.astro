@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import PlateContentEditor from '../../../../components/admin/PlateContentEditor.tsx'
 import SiteLayout from '../../../../layouts/SiteLayout.astro'
 import { requireAdminSession } from '../../../../lib/auth/require-admin.ts'
+import { createContentService } from '../../../../lib/content/content-service.ts'
 import type { ContentBlock } from '../../../../lib/content/types.ts'
 import { getContentDatabase } from '../../../../lib/db/runtime.ts'
 import * as schema from '../../../../lib/db/schema.ts'
@@ -42,6 +43,7 @@ if (!content) {
 
 const blocks = JSON.parse(content.bodyJson) as ContentBlock[]
 const tags = JSON.parse(content.tagsJson) as string[]
+const revisions = await createContentService(database).listRevisions(content.id)
 ---
 
 <SiteLayout title={`编辑 ${content.title}`} description="Corvine admin editor" noindex>
@@ -67,6 +69,7 @@ const tags = JSON.parse(content.tagsJson) as string[]
       initialSeries={content.series ?? undefined}
       initialLocation={content.location ?? undefined}
       initialBlocks={blocks}
+      initialRevisions={revisions}
     />
   </section>
 </SiteLayout>
@@ -339,6 +342,80 @@ const tags = JSON.parse(content.tagsJson) as string[]
     outline: none;
   }
 
+  .admin-editor__revision-history {
+    display: grid;
+    gap: 0.6rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface-raised);
+    padding: 0.75rem;
+  }
+
+  .admin-editor__revision-header,
+  .admin-editor__revision-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .admin-editor__revision-header h2 {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 0.9rem;
+  }
+
+  .admin-editor__revision-header span,
+  .admin-editor__revision-item span {
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+  }
+
+  .admin-editor__revision-list {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .admin-editor__revision-item {
+    border-top: 1px solid var(--color-border-subtle);
+    padding-top: 0.45rem;
+  }
+
+  .admin-editor__revision-item div {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .admin-editor__revision-item strong {
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-editor__revision-restore {
+    flex: none;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    padding: 0.4rem 0.65rem;
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .admin-editor__revision-restore:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+
   .admin-editor__actions {
     display: flex;
     align-items: center;
@@ -395,6 +472,11 @@ const tags = JSON.parse(content.tagsJson) as string[]
 
     .admin-editor__image-upload {
       grid-template-columns: 1fr;
+    }
+
+    .admin-editor__revision-item {
+      align-items: flex-start;
+      flex-direction: column;
     }
 
     .content-ai-panel__controls {

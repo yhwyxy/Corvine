@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { createAdminAuth } from '../auth/admin-auth.ts';
 import { adminSessionCookieName } from '../auth/cookies.ts';
 import { createAuditLogService } from '../audit/audit-log.ts';
@@ -11,6 +12,7 @@ import {
   migrateContentDatabase,
   type ContentDatabase,
 } from '../db/client.ts';
+import * as schema from '../db/schema.ts';
 import { createLocalMediaStorage } from './local-storage.ts';
 
 interface MediaApiFixture {
@@ -25,6 +27,22 @@ function cookiesWithSession(token?: string) {
       return token && name === adminSessionCookieName ? { value: token } : undefined;
     },
   };
+}
+
+async function tinyPngBytes(): Promise<Uint8Array> {
+  const { default: sharp } = await import('sharp');
+  const body = await sharp({
+    create: {
+      width: 4,
+      height: 4,
+      channels: 4,
+      background: { r: 80, g: 120, b: 180, alpha: 1 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  return new Uint8Array(body);
 }
 
 async function createMediaApiFixture(): Promise<MediaApiFixture> {
@@ -80,7 +98,12 @@ test('admin media API uploads a private source file and lists media assets', asy
   const route = await import('../../pages/api/admin/media/index.ts');
   const sourceRoute = await import('../../pages/api/admin/media/[id]/source.ts');
   const form = new FormData();
-  form.set('file', new Blob(['image body'], { type: 'image/png' }), 'Field Note.png');
+  const pngBytes = await tinyPngBytes();
+  const pngBlobBody = pngBytes.buffer.slice(
+    pngBytes.byteOffset,
+    pngBytes.byteOffset + pngBytes.byteLength,
+  ) as ArrayBuffer;
+  form.set('file', new Blob([pngBlobBody], { type: 'image/png' }), 'Field Note.png');
   form.set('altText', 'A field note image');
   form.set('width', '640');
   form.set('height', '480');
@@ -106,7 +129,46 @@ test('admin media API uploads a private source file and lists media assets', asy
   const storage = createLocalMediaStorage({ root: fixture.mediaRoot });
   assert.deepEqual(
     await storage.getObject(body.asset.sourceObjectKey),
-    new TextEncoder().encode('image body'),
+    pngBytes,
+  );
+
+  const variants = await fixture.database.db
+    .select()
+    .from(schema.mediaVariants)
+    .where(eq(schema.mediaVariants.assetId, body.asset.id));
+
+  assert.deepEqual(
+    variants
+      .map((variant) => ({
+        key: variant.variantKey,
+        contentType: variant.contentType,
+        isPublic: variant.isPublic,
+        hasBody: variant.byteSize > 0,
+      }))
+      .sort((a, b) => (
+        ['thumb', 'grid', 'article'].indexOf(a.key)
+        - ['thumb', 'grid', 'article'].indexOf(b.key)
+      )),
+    [
+      {
+        key: 'thumb',
+        contentType: 'image/webp',
+        isPublic: true,
+        hasBody: true,
+      },
+      {
+        key: 'grid',
+        contentType: 'image/webp',
+        isPublic: true,
+        hasBody: true,
+      },
+      {
+        key: 'article',
+        contentType: 'image/webp',
+        isPublic: true,
+        hasBody: true,
+      },
+    ],
   );
 
   const listResponse = await route.GET({
@@ -137,7 +199,7 @@ test('admin media API uploads a private source file and lists media assets', asy
   assert.equal(sourceResponse.headers.get('content-type'), 'image/png');
   assert.deepEqual(
     new Uint8Array(await sourceResponse.arrayBuffer()),
-    new TextEncoder().encode('image body'),
+    pngBytes,
   );
 
   const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
@@ -159,7 +221,7 @@ test('admin media API uploads a private source file and lists media assets', asy
       metadata: {
         filename: 'Field Note.png',
         contentType: 'image/png',
-        byteSize: 10,
+        byteSize: pngBytes.byteLength,
       },
     },
   );

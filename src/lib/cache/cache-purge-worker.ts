@@ -7,7 +7,7 @@ import {
   type CacheInvalidationEventService,
 } from './cache-invalidation-events.ts';
 import {
-  NoopCacheInvalidator,
+  createConfiguredCacheInvalidator,
   type CacheInvalidator,
 } from './cache-invalidator.ts';
 
@@ -53,7 +53,7 @@ export function createCachePurgeWorker(
   const cacheInvalidationEvents =
     options.cacheInvalidationEvents ??
     createCacheInvalidationEventService(database, { now, jobQueue });
-  const invalidator = options.invalidator ?? new NoopCacheInvalidator();
+  const invalidator = options.invalidator ?? createConfiguredCacheInvalidator();
 
   return {
     async runOnce(): Promise<CachePurgeWorkerRunResult> {

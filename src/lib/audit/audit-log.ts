@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, or } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 
@@ -38,6 +38,29 @@ export interface AuditRequestContext {
 interface AuditLogServiceOptions {
   now?: () => Date;
   createId?: () => string;
+}
+
+export interface ListAuditLogsFilter {
+  action?: string;
+  target?: string;
+  actor?: string;
+  entityType?: string;
+  entityId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface AuditRetentionInput {
+  before: string;
+  dryRun: boolean;
+}
+
+export interface AuditRetentionResult {
+  matched: number;
+  deleted: number;
+  dryRun: boolean;
 }
 
 export function createAuditLogService(
@@ -80,15 +103,117 @@ export function createAuditLogService(
       return log;
     },
 
-    async listAuditLogs(): Promise<AuditLog[]> {
+    async listAuditLogs(filter: ListAuditLogsFilter = {}): Promise<AuditLog[]> {
       const rows = await database.db
         .select()
         .from(schema.auditLogs)
+        .where(createAuditWhere(filter))
         .orderBy(desc(schema.auditLogs.createdAt), desc(schema.auditLogs.id));
 
-      return rows.map(auditLogFromRow);
+      return rows
+        .slice(filter.offset ?? 0, (filter.offset ?? 0) + (filter.limit ?? rows.length))
+        .map(auditLogFromRow);
+    },
+
+    async applyRetention(input: AuditRetentionInput): Promise<AuditRetentionResult> {
+      const where = and(
+        lte(schema.auditLogs.createdAt, input.before),
+        eq(schema.auditLogs.action, 'auth.login.success'),
+        eq(schema.auditLogs.outcome, 'success'),
+      );
+      const matchedRows = await database.db
+        .select({ id: schema.auditLogs.id })
+        .from(schema.auditLogs)
+        .where(where);
+
+      if (!input.dryRun && matchedRows.length > 0) {
+        await database.db.delete(schema.auditLogs).where(where);
+      }
+
+      return {
+        matched: matchedRows.length,
+        deleted: input.dryRun ? 0 : matchedRows.length,
+        dryRun: input.dryRun,
+      };
     },
   };
+}
+
+export function sanitizeAuditMetadata(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => {
+      if (/password|secret|token|key/i.test(key)) {
+        return [key, '[redacted]'];
+      }
+
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        return [key, sanitizeAuditMetadata(entry as Record<string, unknown>)];
+      }
+
+      return [key, entry];
+    }),
+  );
+}
+
+export function exportAuditLogs(logs: AuditLog[], format: 'json' | 'csv'): string {
+  const sanitized = logs.map((log) => ({
+    ...log,
+    metadata: sanitizeAuditMetadata(log.metadata),
+  }));
+
+  if (format === 'json') {
+    return JSON.stringify({ auditLogs: sanitized }, null, 2);
+  }
+
+  const header = [
+    'id',
+    'createdAt',
+    'action',
+    'outcome',
+    'actorEmail',
+    'entityType',
+    'entityId',
+    'metadata',
+  ];
+  return [
+    header.join(','),
+    ...sanitized.map((log) => [
+      log.id,
+      log.createdAt,
+      log.action,
+      log.outcome,
+      log.actorEmail ?? '',
+      log.entityType ?? '',
+      log.entityId ?? '',
+      JSON.stringify(log.metadata),
+    ].map(csvCell).join(',')),
+  ].join('\n');
+}
+
+function createAuditWhere(filter: ListAuditLogsFilter) {
+  return and(
+    filter.action ? eq(schema.auditLogs.action, filter.action) : undefined,
+    filter.entityType ? eq(schema.auditLogs.entityType, filter.entityType) : undefined,
+    filter.entityId ? eq(schema.auditLogs.entityId, filter.entityId) : undefined,
+    filter.target
+      ? or(
+          eq(schema.auditLogs.entityType, filter.target),
+          eq(schema.auditLogs.entityId, filter.target),
+        )
+      : undefined,
+    filter.actor
+      ? or(
+          eq(schema.auditLogs.actorId, filter.actor),
+          eq(schema.auditLogs.actorEmail, filter.actor),
+        )
+      : undefined,
+    filter.from ? gte(schema.auditLogs.createdAt, filter.from) : undefined,
+    filter.to ? lte(schema.auditLogs.createdAt, filter.to) : undefined,
+  );
+}
+
+function csvCell(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
 }
 
 export function getAuditRequestContext(request: Request | undefined): AuditRequestContext {

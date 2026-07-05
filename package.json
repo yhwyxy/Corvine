@@ -10,6 +10,8 @@
     "build": "astro build",
     "check": "astro check",
     "test": "node --test \"src/**/*.test.ts\"",
+    "performance:budget": "node scripts/check-performance-budget.mjs",
+    "worker": "node scripts/run-worker.mjs",
     "restore:backup": "node scripts/restore-backup.mjs",
     "preview": "astro preview",
     "astro": "astro"
@@ -26,6 +28,7 @@
     "platejs": "^53.2.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "sharp": "^0.35.3",
     "tailwindcss": "^4.3.1"
   },
   "devDependencies": {

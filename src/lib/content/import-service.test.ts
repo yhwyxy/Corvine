@@ -1,12 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   createContentDatabase,
   migrateContentDatabase,
 } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import type { MediaStorage, PutMediaObjectInput } from '../media/storage.ts';
 import type { MediaManifest, SiteJsonBackup } from './export-service.ts';
 import { createContentImportService } from './import-service.ts';
+
+class MemoryRestoreStorage implements MediaStorage {
+  readonly objects = new Map<string, Uint8Array>();
+
+  async putObject(input: PutMediaObjectInput): Promise<void> {
+    this.objects.set(input.key, input.body);
+  }
+
+  async getObject(key: string): Promise<Uint8Array> {
+    const object = this.objects.get(key);
+
+    if (!object) {
+      throw new Error(`Missing object ${key}`);
+    }
+
+    return object;
+  }
+}
 
 async function createImportFixture() {
   const database = createContentDatabase({ url: 'file::memory:' });
@@ -116,6 +139,16 @@ function createMediaManifest(overrides: Partial<MediaManifest> = {}): MediaManif
     ],
     ...overrides,
   };
+}
+
+function sha256Hex(body: Uint8Array): string {
+  return createHash('sha256').update(body).digest('hex');
+}
+
+async function writeAttachment(root: string, path: string, body: Uint8Array): Promise<void> {
+  const fullPath = join(root, path);
+  await mkdir(join(fullPath, '..'), { recursive: true });
+  await writeFile(fullPath, body);
 }
 
 test('content import dry run creates a stable plan for a valid backup', async () => {
@@ -372,6 +405,133 @@ test('media import dry run creates stable markdown rewrite plans from manifest p
       ],
     },
   ]);
+});
+
+test('media restore apply writes attachment objects and metadata after a clean dry run', async () => {
+  const { database, importService } = await createImportFixture();
+  const attachmentsRoot = await mkdtemp(join(tmpdir(), 'corvine-media-restore-'));
+  const storage = new MemoryRestoreStorage();
+  const sourceBody = new TextEncoder().encode('source bytes');
+  const variantBody = new TextEncoder().encode('variant bytes');
+  const manifest = createMediaManifest({
+    assets: [
+      {
+        ...createMediaManifest().assets[0],
+        byteSize: sourceBody.byteLength,
+        sha256: sha256Hex(sourceBody),
+        sourceObjectKey: 'private/media/sources/imported/cover.png',
+        attachmentPath: 'attachments/media-import-1/source/cover.png',
+        variants: [
+          {
+            ...createMediaManifest().assets[0].variants[0],
+            byteSize: variantBody.byteLength,
+            objectKey: 'public/media/variants/media-import-1/article.webp',
+            contentType: 'image/webp',
+            attachmentPath: 'attachments/media-import-1/article.webp',
+          },
+        ],
+      },
+    ],
+  });
+  await writeAttachment(attachmentsRoot, 'attachments/media-import-1/source/cover.png', sourceBody);
+  await writeAttachment(attachmentsRoot, 'attachments/media-import-1/article.webp', variantBody);
+
+  const result = await importService.applyMediaManifestRestore(manifest, {
+    confirmLocalRestore: true,
+    databaseUrl: 'file::memory:',
+    attachmentsRoot,
+    mediaStorage: storage,
+  });
+  const mediaRows = await database.db.select().from(schema.mediaAssets);
+  const variantRows = await database.db.select().from(schema.mediaVariants);
+
+  assert.deepEqual(result.counts, {
+    createdMediaAssets: 1,
+    createdMediaVariants: 1,
+    reusedMediaAssets: 0,
+  });
+  assert.deepEqual(await storage.getObject('private/media/sources/imported/cover.png'), sourceBody);
+  assert.deepEqual(await storage.getObject('public/media/variants/media-import-1/article.webp'), variantBody);
+  assert.equal(mediaRows[0]?.id, 'media-import-1');
+  assert.equal(variantRows[0]?.id, 'variant-import-1');
+});
+
+test('media restore apply reports missing local attachments without writing metadata', async () => {
+  const { database, importService } = await createImportFixture();
+  const attachmentsRoot = await mkdtemp(join(tmpdir(), 'corvine-media-restore-missing-'));
+  const storage = new MemoryRestoreStorage();
+  const sourceBody = new TextEncoder().encode('source bytes');
+  const manifest = createMediaManifest({
+    assets: [
+      {
+        ...createMediaManifest().assets[0],
+        byteSize: sourceBody.byteLength,
+        sha256: sha256Hex(sourceBody),
+      },
+    ],
+  });
+
+  await assert.rejects(
+    importService.applyMediaManifestRestore(manifest, {
+      confirmLocalRestore: true,
+      databaseUrl: 'file::memory:',
+      attachmentsRoot,
+      mediaStorage: storage,
+    }),
+    /Missing media attachment/,
+  );
+
+  assert.deepEqual(await database.db.select().from(schema.mediaAssets), []);
+  assert.equal(storage.objects.size, 0);
+});
+
+test('media restore apply refuses same key with different hash before overwriting objects', async () => {
+  const { database, importService } = await createImportFixture();
+  const attachmentsRoot = await mkdtemp(join(tmpdir(), 'corvine-media-restore-conflict-'));
+  const storage = new MemoryRestoreStorage();
+  const existingBody = new TextEncoder().encode('existing source');
+  const importBody = new TextEncoder().encode('different source');
+  const manifest = createMediaManifest({
+    assets: [
+      {
+        ...createMediaManifest().assets[0],
+        byteSize: importBody.byteLength,
+        sha256: sha256Hex(importBody),
+      },
+    ],
+  });
+  await database.db.insert(schema.mediaAssets).values({
+    id: 'media-local-1',
+    sourceObjectKey: 'sources/cover.png',
+    filename: 'local-cover.png',
+    contentType: 'image/png',
+    byteSize: existingBody.byteLength,
+    sha256: sha256Hex(existingBody),
+    width: null,
+    height: null,
+    altText: null,
+    createdAt: '2026-07-01T10:00:00.000Z',
+    updatedAt: '2026-07-01T10:00:00.000Z',
+  });
+  await storage.putObject({
+    key: 'sources/cover.png',
+    body: existingBody,
+    contentType: 'image/png',
+  });
+  await writeAttachment(attachmentsRoot, 'attachments/media-import-1/source/cover.png', importBody);
+
+  await assert.rejects(
+    importService.applyMediaManifestRestore(manifest, {
+      confirmLocalRestore: true,
+      databaseUrl: 'file::memory:',
+      attachmentsRoot,
+      mediaStorage: storage,
+    }),
+    /Cannot apply media restore with conflicts/,
+  );
+
+  assert.deepEqual(await storage.getObject('sources/cover.png'), existingBody);
+  assert.equal((await database.db.select().from(schema.mediaAssets)).length, 1);
 });
 
 test('backup restore apply writes content and revisions after a clean dry run', async () => {

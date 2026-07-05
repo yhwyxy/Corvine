@@ -1,4 +1,6 @@
 import { getContentDatabase } from '../db/runtime.ts';
+import { assertRuntimeConfig, RuntimeConfigurationError } from '../config/runtime.ts';
+import { createSharpImageVariantProcessor } from './image-variants.ts';
 import { createLocalMediaStorage } from './local-storage.ts';
 import { createMediaService } from './media-service.ts';
 import { createS3MediaStorage } from './s3-storage.ts';
@@ -7,6 +9,7 @@ import type { MediaStorage } from './storage.ts';
 let storage: MediaStorage | undefined;
 
 export function getMediaStorage(): MediaStorage {
+  assertRuntimeConfig({ scopes: ['media'] });
   storage ??=
     process.env.CORVINE_MEDIA_STORAGE === 's3'
       ? createS3MediaStorage({
@@ -24,14 +27,22 @@ export function getMediaStorage(): MediaStorage {
 }
 
 export async function getMediaService() {
-  return createMediaService(await getContentDatabase(), getMediaStorage());
+  return createMediaService(await getContentDatabase(), getMediaStorage(), {
+    imageVariantProcessor: createSharpImageVariantProcessor(),
+  });
 }
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
 
   if (!value) {
-    throw new Error(`${name} is required`);
+    throw new RuntimeConfigurationError([{
+      code: 'missing_s3_storage_env',
+      scope: 'media',
+      env: name,
+      severity: 'error',
+      message: `${name} is required when CORVINE_MEDIA_STORAGE=s3`,
+    }]);
   }
 
   return value;

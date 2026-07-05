@@ -10,9 +10,29 @@ import { createContentUpdateGuardService } from '../cache/content-update-guards.
 import { createContentRepository } from '../db/content-repository.ts';
 import * as schema from '../db/schema.ts';
 import { createJobQueue } from '../jobs/job-queue.ts';
+import type { MediaStorage } from '../media/storage.ts';
 import { createContentService } from './content-service.ts';
 
-async function createServiceFixture() {
+class CleanupMediaStorage implements MediaStorage {
+  readonly deletedKeys: string[] = [];
+
+  async putObject(): Promise<void> {}
+
+  async getObject(): Promise<Uint8Array> {
+    throw new Error('Not used in this test');
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    this.deletedKeys.push(key);
+  }
+}
+
+async function createServiceFixture(
+  options: {
+    autosaveRevisionLimit?: number;
+    mediaStorage?: MediaStorage;
+  } = {},
+) {
   const database = createContentDatabase({ url: 'file::memory:' });
   await migrateContentDatabase(database);
   const now = () => new Date('2026-07-03T12:00:00.000Z');
@@ -33,6 +53,8 @@ async function createServiceFixture() {
       now,
       createId: (prefix) => `${prefix}-fixed`,
       contentUpdateGuards,
+      autosaveRevisionLimit: options.autosaveRevisionLimit,
+      mediaStorage: options.mediaStorage,
     }),
   };
 }
@@ -482,8 +504,9 @@ test('archiving published content records cache invalidation for public and shar
   );
 });
 
-test('archiving published content marks referenced public media variants private', async () => {
-  const { database, service } = await createServiceFixture();
+test('archiving published content marks referenced public media variants private and cleans objects', async () => {
+  const mediaStorage = new CleanupMediaStorage();
+  const { database, service } = await createServiceFixture({ mediaStorage });
 
   await database.db.insert(schema.mediaAssets).values({
     id: 'media-asset-1',
@@ -530,6 +553,9 @@ test('archiving published content marks referenced public media variants private
   const mediaEvent = events.find((event) => event.type === 'media_update');
 
   assert.equal(variant?.isPublic, false);
+  assert.deepEqual(mediaStorage.deletedKeys, [
+    'public/media/variants/media-asset-1/article-1200w.png',
+  ]);
   assert.deepEqual(
     mediaEvent && {
       type: mediaEvent.type,
@@ -627,4 +653,92 @@ test('content service restores an old revision into the draft without changing p
   assert.equal(revisions[0]?.reason, 'restore');
   assert.equal(revisions[0]?.title, 'Current Draft Title');
   assert.deepEqual(revisions[0]?.body, [{ type: 'paragraph', text: 'Current draft body.' }]);
+});
+
+test('content service autosaves draft revisions without changing the published revision', async () => {
+  const { service } = await createServiceFixture();
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'autosave-draft',
+    title: 'Autosave Draft',
+    excerpt: 'Draft excerpt.',
+    readingMinutes: 2,
+    tags: ['draft'],
+    body: [{ type: 'paragraph', text: 'Initial body.' }],
+  });
+  const published = await service.publishContent(draft.id);
+
+  const autosaved = await service.autosaveDraft(draft.id, {
+    title: 'Autosaved Title',
+    excerpt: 'Autosaved excerpt.',
+    readingMinutes: 4,
+    tags: ['autosave'],
+    body: [{ type: 'paragraph', text: 'Autosaved body.' }],
+  });
+  const revisions = await service.listRevisions(draft.id);
+
+  assert.equal(autosaved.title, 'Autosaved Title');
+  assert.equal(autosaved.publishedRevisionId, published.publishedRevisionId);
+  assert.equal(revisions[0]?.reason, 'autosave');
+  assert.equal(revisions[0]?.title, 'Autosaved Title');
+  assert.deepEqual(revisions[0]?.body, [{ type: 'paragraph', text: 'Autosaved body.' }]);
+});
+
+test('content service autosave retention keeps publish manual and restore revisions', async () => {
+  const { database, service } = await createServiceFixture({ autosaveRevisionLimit: 2 });
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'autosave-retention',
+    title: 'Autosave Retention',
+    excerpt: 'Retention excerpt.',
+    readingMinutes: 2,
+    tags: ['retention'],
+    body: [{ type: 'paragraph', text: 'Initial body.' }],
+  });
+  await service.publishContent(draft.id);
+  await database.db.insert(schema.contentRevisions).values({
+    id: 'revision-manual-save',
+    contentId: draft.id,
+    revisionNo: 100,
+    slug: draft.slug,
+    title: 'Manual save',
+    contentMd: 'Manual save',
+    bodyJson: JSON.stringify([{ type: 'paragraph', text: 'Manual body.' }]),
+    excerpt: 'Manual excerpt.',
+    readingMinutes: 2,
+    tagsJson: JSON.stringify(['manual']),
+    reason: 'manual_save',
+    createdAt: '2026-07-03T12:00:00.000Z',
+  });
+  await database.db.insert(schema.contentRevisions).values({
+    id: 'revision-restore-save',
+    contentId: draft.id,
+    revisionNo: 101,
+    slug: draft.slug,
+    title: 'Restore save',
+    contentMd: 'Restore save',
+    bodyJson: JSON.stringify([{ type: 'paragraph', text: 'Restore body.' }]),
+    excerpt: 'Restore excerpt.',
+    readingMinutes: 2,
+    tagsJson: JSON.stringify(['restore']),
+    reason: 'restore',
+    createdAt: '2026-07-03T12:01:00.000Z',
+  });
+
+  await service.autosaveDraft(draft.id, { title: 'Autosave 1' });
+  await service.autosaveDraft(draft.id, { title: 'Autosave 2' });
+  await service.autosaveDraft(draft.id, { title: 'Autosave 3' });
+  const revisions = await service.listRevisions(draft.id);
+  const reasons = revisions.map((revision) => revision.reason);
+
+  assert.equal(reasons.filter((reason) => reason === 'autosave').length, 2);
+  assert.ok(reasons.includes('publish'));
+  assert.ok(reasons.includes('manual_save'));
+  assert.ok(reasons.includes('restore'));
+  assert.deepEqual(
+    revisions
+      .filter((revision) => revision.reason === 'autosave')
+      .map((revision) => revision.title),
+    ['Autosave 3', 'Autosave 2'],
+  );
 });

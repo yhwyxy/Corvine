@@ -4,6 +4,12 @@ import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createSha256Digest, createSourceObjectKey } from './object-key.ts';
 import type { MediaStorage } from './storage.ts';
+import {
+  defaultImageVariantDefinitions,
+  isVariantPipelineImage,
+  type ImageVariantDefinition,
+  type ImageVariantProcessor,
+} from './image-variants.ts';
 import type {
   CreatePublicVariantInput,
   CreateSourceAssetInput,
@@ -18,6 +24,8 @@ import {
 export interface MediaServiceOptions {
   now?: () => Date;
   createId?: (prefix: string) => string;
+  imageVariantDefinitions?: ImageVariantDefinition[];
+  imageVariantProcessor?: ImageVariantProcessor;
 }
 
 export interface MediaVariantRef {
@@ -33,6 +41,8 @@ export function createMediaService(
 ) {
   const now = options.now ?? (() => new Date());
   const createId = options.createId ?? ((prefix: string) => `${prefix}-${crypto.randomUUID()}`);
+  const imageVariantDefinitions = options.imageVariantDefinitions ?? defaultImageVariantDefinitions;
+  const imageVariantProcessor = options.imageVariantProcessor;
 
   return {
     async listAssets(): Promise<MediaAsset[]> {
@@ -121,6 +131,25 @@ export function createMediaService(
       });
       await database.db.insert(schema.mediaAssets).values(row);
 
+      if (imageVariantProcessor && isVariantPipelineImage(input.contentType)) {
+        for (const definition of imageVariantDefinitions) {
+          const processed = await imageVariantProcessor.createVariant({
+            body: input.body,
+            width: definition.width,
+            sourceContentType: input.contentType,
+          });
+
+          await createStoredVariant({
+            asset: row,
+            variantKey: definition.key,
+            body: processed.body,
+            contentType: processed.contentType,
+            width: processed.width,
+            height: processed.height,
+          });
+        }
+      }
+
       return mediaAssetFromRow({
         ...row,
         width: row.width ?? null,
@@ -150,36 +179,13 @@ export function createMediaService(
       }
 
       const sourceBody = await storage.getObject(asset.sourceObjectKey);
-      const objectKey = createPublicVariantObjectKey({
-        assetId: asset.id,
+      return createStoredVariant({
+        asset,
         variantKey: input.variantKey,
-        contentType: asset.contentType,
-      });
-      const row: typeof schema.mediaVariants.$inferInsert = {
-        id: createId('media-variant'),
-        assetId: asset.id,
-        variantKey: input.variantKey,
-        objectKey,
-        contentType: asset.contentType,
-        byteSize: sourceBody.byteLength,
-        width: input.width ?? asset.width,
-        height: input.height ?? asset.height,
-        isPublic: true,
-        createdAt: now().toISOString(),
-      };
-
-      await storage.putObject({
-        key: objectKey,
         body: sourceBody,
         contentType: asset.contentType,
-      });
-      await database.db.insert(schema.mediaVariants).values(row);
-
-      return mediaVariantFromRow({
-        ...row,
-        width: row.width ?? null,
-        height: row.height ?? null,
-        isPublic: row.isPublic ?? true,
+        width: input.width ?? asset.width ?? undefined,
+        height: input.height ?? asset.height ?? undefined,
       });
     },
 
@@ -199,9 +205,54 @@ export function createMediaService(
         )
         .returning();
 
+      if (row && storage.deleteObject) {
+        await storage.deleteObject(row.objectKey);
+      }
+
       return row ? mediaVariantFromRow(row) : undefined;
     },
   };
+
+  async function createStoredVariant(input: {
+    asset: typeof schema.mediaAssets.$inferSelect | typeof schema.mediaAssets.$inferInsert;
+    variantKey: string;
+    body: Uint8Array;
+    contentType: string;
+    width?: number | null;
+    height?: number | null;
+  }): Promise<MediaVariant> {
+    const objectKey = createPublicVariantObjectKey({
+      assetId: input.asset.id,
+      variantKey: input.variantKey,
+      contentType: input.contentType,
+    });
+    const row: typeof schema.mediaVariants.$inferInsert = {
+      id: createId('media-variant'),
+      assetId: input.asset.id,
+      variantKey: input.variantKey,
+      objectKey,
+      contentType: input.contentType,
+      byteSize: input.body.byteLength,
+      width: input.width ?? null,
+      height: input.height ?? null,
+      isPublic: true,
+      createdAt: now().toISOString(),
+    };
+
+    await storage.putObject({
+      key: objectKey,
+      body: input.body,
+      contentType: input.contentType,
+    });
+    await database.db.insert(schema.mediaVariants).values(row);
+
+    return mediaVariantFromRow({
+      ...row,
+      width: row.width ?? null,
+      height: row.height ?? null,
+      isPublic: row.isPublic ?? true,
+    });
+  }
 }
 
 export function extractMediaVariantRefsFromContentBlocks(
@@ -226,6 +277,7 @@ export function extractMediaVariantRefsFromContentBlocks(
 export async function markMediaVariantRefsPrivate(
   database: ContentDatabase,
   refs: MediaVariantRef[],
+  storage?: MediaStorage,
 ): Promise<MediaVariant[]> {
   const revoked: MediaVariant[] = [];
 
@@ -243,6 +295,10 @@ export async function markMediaVariantRefsPrivate(
       .returning();
 
     if (row) {
+      if (storage?.deleteObject) {
+        await storage.deleteObject(row.objectKey);
+      }
+
       revoked.push(mediaVariantFromRow(row));
     }
   }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { MediaStorage, PutMediaObjectInput } from './storage.ts';
 
@@ -19,6 +19,10 @@ export function createLocalMediaStorage(options: LocalMediaStorageOptions): Medi
     async getObject(key: string): Promise<Uint8Array> {
       const buffer = await readFile(resolveObjectPath(root, key));
       return new Uint8Array(buffer);
+    },
+
+    async deleteObject(key: string): Promise<void> {
+      await rm(resolveObjectPath(root, key), { force: true });
     },
   };
 }

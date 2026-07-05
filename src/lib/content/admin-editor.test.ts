@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAdminEditorDraftPayload } from './admin-editor.ts';
+import { createRevisionHistoryItems } from './admin-revisions.ts';
 
 test('admin editor creates a normalized draft payload from metadata fields', () => {
   assert.deepEqual(
@@ -47,4 +48,57 @@ test('admin editor keeps invalid reading time within a useful draft default', ()
 
   assert.equal(payload.readingMinutes, 1);
   assert.deepEqual(payload.tags, []);
+});
+
+test('admin editor revision model exposes restore actions for revision history', () => {
+  assert.deepEqual(
+    createRevisionHistoryItems('content-1', [
+      {
+        id: 'revision-2',
+        contentId: 'content-1',
+        revisionNo: 2,
+        slug: 'draft',
+        title: 'Draft autosave',
+        excerpt: 'Autosaved.',
+        body: [{ type: 'paragraph', text: 'Autosaved body.' }],
+        readingMinutes: 2,
+        tags: ['Draft'],
+        reason: 'autosave',
+        createdAt: '2026-07-04T08:00:00.000Z',
+      },
+      {
+        id: 'revision-1',
+        contentId: 'content-1',
+        revisionNo: 1,
+        slug: 'published',
+        title: 'Published',
+        excerpt: 'Published.',
+        body: [{ type: 'paragraph', text: 'Published body.' }],
+        readingMinutes: 2,
+        tags: ['Published'],
+        reason: 'publish',
+        createdAt: '2026-07-03T08:00:00.000Z',
+      },
+    ]),
+    [
+      {
+        id: 'revision-2',
+        revisionNo: 2,
+        title: 'Draft autosave',
+        reasonLabel: 'Autosave',
+        createdAt: '2026-07-04T08:00:00.000Z',
+        restorePath: '/api/admin/content/content-1/revisions/revision-2/restore',
+        canRestore: true,
+      },
+      {
+        id: 'revision-1',
+        revisionNo: 1,
+        title: 'Published',
+        reasonLabel: 'Published',
+        createdAt: '2026-07-03T08:00:00.000Z',
+        restorePath: '/api/admin/content/content-1/revisions/revision-1/restore',
+        canRestore: true,
+      },
+    ],
+  );
 });

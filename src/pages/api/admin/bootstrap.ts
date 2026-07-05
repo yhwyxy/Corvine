@@ -15,7 +15,7 @@ export const POST: APIRoute = async ({ request }) => {
     return forbidden;
   }
 
-  const rateLimit = adminBootstrapLimiter.consume(getClientRateLimitKey(request, 'admin-bootstrap'));
+  const rateLimit = await adminBootstrapLimiter.consume(getClientRateLimitKey(request, 'admin-bootstrap'));
 
   if (!rateLimit.allowed) {
     return createRateLimitedResponse(rateLimit);

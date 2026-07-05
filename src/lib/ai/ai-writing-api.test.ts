@@ -108,6 +108,46 @@ test('admin AI writing API returns fake suggestions and records usage plus audit
   assert.deepEqual(writeAudit?.metadata, { action: 'improve', textLength: 14 });
 });
 
+test('admin AI writing API rejects generation when the daily token budget is exhausted', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+  const previousBudget = process.env.CORVINE_AI_DAILY_TOKEN_BUDGET;
+  process.env.CORVINE_AI_DAILY_TOKEN_BUDGET = '1';
+  await createAiUsageService(fixture.database).recordUsage({
+    operation: 'admin_ai.write',
+    provider: 'fake',
+    model: 'fake-ai',
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+  });
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/ai/write', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'summarize',
+        text: 'Budget should block this.',
+      }),
+    }),
+  } as never);
+  const body = await response.json();
+
+  if (previousBudget === undefined) {
+    delete process.env.CORVINE_AI_DAILY_TOKEN_BUDGET;
+  } else {
+    process.env.CORVINE_AI_DAILY_TOKEN_BUDGET = previousBudget;
+  }
+
+  assert.equal(response.status, 429);
+  assert.deepEqual(body, {
+    error: 'AI daily token budget exhausted',
+    budget: {
+      limit: 1,
+      used: 2,
+    },
+  });
+});
+
 test('admin AI writing API rejects unsupported actions', async () => {
   const fixture = await createWritingApiFixture();
   const route = await import('../../pages/api/admin/ai/write.ts');

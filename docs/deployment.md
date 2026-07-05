@@ -1,6 +1,7 @@
 # Deployment
 
 本文记录 Corvine 当前部署约束和 Phase 6 后的备份恢复注意事项。
+集中运维步骤见 [Production Operations Runbook](./operations.md)。
 
 ## Runtime
 
@@ -17,6 +18,12 @@ npm run build
 ```bash
 npm run astro -- dev --background
 ```
+
+生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
+识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
+使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
+
+配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 
 ## Vercel
 
@@ -44,6 +51,7 @@ Vercel 部署建议：
 - `CORVINE_ADMIN_PASSWORD`
 
 `POST /api/admin/bootstrap` 带 same-origin guard 和 rate limit。已有管理员后 bootstrap 会返回冲突，不会重复创建。
+如果只配置了邮箱或密码其中一项，运行时配置诊断会报告结构化错误；两项必须同时提供。
 
 ## Media Storage
 
@@ -66,6 +74,84 @@ S3/R2 compatible 变量：
 - `CORVINE_S3_SECRET_ACCESS_KEY`
 
 Bucket 应保持私有。公开页面只应引用发布流程产生的 public variant 或可公开资源。
+当 `CORVINE_MEDIA_STORAGE=s3` 时，缺少任一必需 S3/R2 变量都会被运行时配置校验报告为
+`missing_s3_storage_env`。
+
+图片上传会通过 `sharp` 生成公开的 WebP variants：
+
+- `thumb`：最长宽度 320px。
+- `grid`：最长宽度 720px。
+- `article`：最长宽度 1200px。
+
+媒体源对象仍写入 private source key；公开页面只读取 `media_variants` 中 `is_public=true`
+的 variant。每个 variant 会记录实际输出的 `contentType`、`byteSize`、`width` 和 `height`。
+非图片上传只保存源对象，不进入 resize pipeline。
+
+归档已发布内容时，正文中引用的公开媒体 variant 会被标记为 private，并在当前 media storage
+后端支持时删除对应 public object。本地存储和 S3/R2 compatible storage 都支持该清理路径。
+
+## Diagnostics
+
+后台只读诊断入口：
+
+```txt
+GET /api/admin/diagnostics
+```
+
+该接口要求管理员 session，未登录返回 `401`。响应始终设置 `Cache-Control: private, no-store`，
+并返回数据库、媒体、cache invalidation 和 jobs 的基础状态，以及当前运行时配置 issue。
+
+审计日志入口：
+
+```txt
+GET /api/admin/audit
+```
+
+支持 `action`、`target`、`actor`、`entityType`、`entityId`、`from`、`to`、`limit`、`offset`
+过滤。`format=json` 或 `format=csv` 会返回导出附件，导出时会递归脱敏 metadata 中包含
+`password`、`secret`、`token`、`key` 的字段。审计保留策略由 `AuditLogService.applyRetention`
+执行，支持 dry-run；当前 apply 只清理过期的低价值 `auth.login.success` 记录，保留失败和内容变更类日志。
+
+后台 jobs 诊断入口：
+
+```txt
+GET /api/admin/jobs
+```
+
+除 jobs 列表外，响应包含 `summary`，用于查看 `pending`、`leased`、`running`、`failed`、
+`retryable` 和最早 lease 过期时间。该接口同样要求管理员 session，并使用 private/no-store。
+
+## AI Operations
+
+后台 AI 写作接口支持 OpenAI-compatible provider：
+
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+- `OPENAI_BASE_URL`，可选，默认 `https://api.openai.com/v1`
+
+生产环境不会使用 fake provider fallback。如果 `NODE_ENV=production` 且未同时配置 API key
+和 model，`POST /api/admin/ai/write` 会返回 `503`，避免生产请求静默落到测试 provider。
+本地和测试环境在未配置 provider 时仍保留 fake fallback，便于离线开发。
+
+可选的每日 token budget：
+
+- `CORVINE_AI_DAILY_TOKEN_BUDGET`
+
+当当天 UTC token 总量达到或超过该数值时，新的后台 AI 写作请求会返回 `429`。用量统计可通过
+管理员接口按时间范围聚合：
+
+```txt
+GET /api/admin/ai/usage?from=2026-07-05T00:00:00.000Z&to=2026-07-06T00:00:00.000Z
+```
+
+Provider 状态只读接口：
+
+```txt
+GET /api/admin/ai/status
+```
+
+该接口要求管理员 session，响应使用 private/no-store，只返回 provider 是否已配置、model、
+是否存在 API key 以及当前环境是否允许 fake fallback；不会回显 secret。
 
 ## Backup Before Deploy
 
@@ -101,6 +187,119 @@ TURSO_DATABASE_URL=file:./data/content.sqlite npm run restore:backup -- backup.j
 
 ## Cache And CDN
 
-当前缓存失效模型已经具备 `CacheInvalidator` 接口、cache invalidation events 和 worker 闭环。默认 provider 仍是 noop/foundation 状态，真实 CDN purge provider、provider-specific error 分类和后台诊断 UI 尚未接入。
+缓存失效模型具备 `CacheInvalidator` 接口、cache invalidation events 和 worker 闭环。未配置 CDN
+provider 时使用 noop fallback，保持本地和测试环境不依赖外部服务。
+
+通用 HTTP purge provider：
+
+- `CORVINE_CDN_PURGE_PROVIDER=http`
+- `CORVINE_CDN_PURGE_URL`：接收 purge 请求的 HTTPS endpoint。
+- `CORVINE_CDN_PURGE_TOKEN`：可选 bearer token。
+- `CORVINE_CDN_PURGE_TIMEOUT_MS`：可选超时，默认 `5000`。
+
+provider 会分别发送 path 和 tag purge 请求：
+
+```json
+{ "paths": ["/notes/example/"] }
+```
+
+```json
+{ "tags": ["content:content-id", "rss"] }
+```
+
+非 2xx、网络失败和超时会分类为 `cdn_purge_http_status`、`cdn_purge_network` 或
+`cdn_purge_timeout`，并写入 cache event error 与 job `last_error`，由 job retry/backoff 继续处理。
 
 公开页面构建阶段有性能保护：公共内容入口不得引入 admin、Plate、editor 后台代码；媒体图片应保留尺寸信息，并对可识别变体输出 `srcset`/`sizes`。
+
+## Performance Budgets And RUM
+
+构建后运行公开 bundle budget 检查：
+
+```bash
+npm run build
+npm run performance:budget
+```
+
+默认预算为公开 JavaScript `80 KB`，可用 `CORVINE_PUBLIC_JS_BUDGET_KB` 或
+`--max-public-js-kb` 覆盖。脚本只检查公开 chunk 命名模式匹配的客户端 JS，并拒绝这些 chunk
+中出现 admin、editor 或 Plate 相关引用；后台编辑器 chunk 不计入公开预算。
+
+Lighthouse 本地验收建议：
+
+```bash
+npm run build
+npm run preview
+```
+
+在 preview URL 上运行 Lighthouse，重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一
+构建产物，并在 Lighthouse 阈值失败时阻断部署。
+
+轻量 RUM endpoint 默认关闭：
+
+- `CORVINE_RUM_ENABLED=true`
+
+开启后，公开页面可向 `POST /api/rum` 发送匿名指标。当前 endpoint 只校验并接受 payload，不写入库：
+
+```json
+{
+  "name": "LCP",
+  "value": 1234,
+  "rating": "good",
+  "path": "/blog/edge-cache-journal/",
+  "id": "metric-id"
+}
+```
+
+允许的指标名为 `CLS`、`FCP`、`INP`、`LCP` 和 `TTFB`。`path` 必须是公开路径，不允许
+`/admin/`、`/api/admin/`、query string 或 hash；payload 中带有 email、user、session、token
+等识别字段会被拒绝。
+
+## Worker Runtime
+
+后台 worker 可单次运行或 daemon 运行：
+
+```bash
+npm run worker -- --once
+npm run worker
+```
+
+当前 runtime 注册 cache purge worker；它会通过 jobs 表完成 claim、lease、execute、retry backoff
+与 terminal failed 状态流转。daemon 模式在空闲时等待后继续轮询，并处理 `SIGINT`/`SIGTERM`
+优雅退出。
+
+可选变量：
+
+- `CORVINE_WORKER_ID`：worker lease owner，默认自动生成。
+- `CORVINE_WORKER_LEASE_SECONDS`：lease 时长，默认 `30`。
+- `CORVINE_WORKER_RETRY_DELAY_SECONDS`：失败重试间隔，默认 `60`。
+
+可选参数：
+
+- `--once`：只执行一次所有注册 worker。
+- `--idle-delay-ms=1000`：daemon 空闲等待时间。
+
+## Shared Guard And Rate Limit Backend
+
+默认情况下，content update guard 快速索引和 admin rate limiter 使用进程内 memory backend，适合本地
+开发和单实例部署。
+
+多实例部署可配置通用 HTTP JSON KV backend：
+
+- `CORVINE_SHARED_BACKEND=http`
+- `CORVINE_SHARED_BACKEND_URL`
+- `CORVINE_SHARED_BACKEND_TOKEN`，可选 bearer token
+
+HTTP backend 接收 JSON 操作：
+
+```json
+{ "operation": "get", "key": "rate-limit:admin-login:..." }
+```
+
+```json
+{ "operation": "set", "key": "content-update-guards", "value": [], "ttlMs": 30000 }
+```
+
+rate limiter 在 shared backend 失败时 fail-closed：管理员写路径不会因为 KV/Redis-compatible
+backend 故障而放宽保护。content update guard index 作为快速路径使用；公开页面仍会回退查询数据库中的
+active guard。
