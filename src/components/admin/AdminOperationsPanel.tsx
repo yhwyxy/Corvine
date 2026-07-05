@@ -3,7 +3,7 @@ import type {
   AdminOperationsModel,
 } from '../../lib/content/admin-operations.ts';
 
-interface AdminOperationsPanelProps {
+export interface AdminOperationsPanelProps {
   model: AdminOperationsModel;
   activeKey?: AdminOperationKey;
 }

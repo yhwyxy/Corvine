@@ -8,7 +8,7 @@ import {
 import { formatContentDate, getTypeLabel } from '../../lib/content/format.ts';
 import type { ContentStatus, PublicContentType } from '../../lib/content/types.ts';
 
-interface AdminContentWorkbenchProps {
+export interface AdminContentWorkbenchProps {
   rows: AdminWorkbenchRow[];
   createActions: AdminWorkbenchCreateAction[];
   summary: AdminWorkbenchSummary;

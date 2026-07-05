@@ -13,7 +13,7 @@ import type { ContentBlock } from '../../lib/content/types.ts';
 import type { AiSuggestionTarget } from '../../lib/ai/admin-ai-panel.ts';
 import ContentAiPanel from './ContentAiPanel.tsx';
 
-interface PlateContentEditorProps {
+export interface PlateContentEditorProps {
   contentId: string;
   initialSlug: string;
   initialTitle: string;
