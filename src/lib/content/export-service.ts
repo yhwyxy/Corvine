@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
-import type { PublicContentType } from './types.ts';
+import type { ContentBlock, PublicContentType } from './types.ts';
+import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
 
 export interface ContentExportServiceOptions {
   now?: () => Date;
@@ -97,6 +98,7 @@ export interface MediaManifest {
     byteSize: number;
     sha256: string;
     sourceObjectKey: string;
+    attachmentPath: string;
     variants: Array<{
       id: string;
       variantKey: string;
@@ -105,6 +107,7 @@ export interface MediaManifest {
       byteSize: number;
       width?: number;
       height?: number;
+      attachmentPath: string;
     }>;
   }>;
 }
@@ -244,27 +247,47 @@ export function createContentExportService(
         publicTagIndex,
         (row) => `${row.tagSlug}:${row.contentId}:${row.id}`,
       );
-      const markdownFiles = contentItems
-        .filter(
-          (content) =>
-            content.status === 'published' &&
-            Boolean(content.publishedRevisionId),
-        )
-        .flatMap((content) => {
-          const revision = contentRevisions.find(
-            (candidate) => candidate.id === content.publishedRevisionId,
-          );
+      const mediaAttachmentPlanner = createMediaAttachmentPlanner(
+        sortedMediaAssets,
+        sortedMediaVariants,
+      );
+      const markdownFiles = sortRowsBy(sortedContentItems.map((content) => {
+        const path = `content/${content.type}/${content.slug}.md`;
+        const revisions = sortedContentRevisions.filter(
+          (revision) => revision.contentId === content.id,
+        );
+        const publishedRevision = content.publishedRevisionId
+          ? revisions.find((revision) => revision.id === content.publishedRevisionId)
+          : undefined;
+        const body = parseContentBlocks(content.bodyJson);
+        const markdown = serializeContentBlocksForExport(
+          body,
+          path,
+          mediaAttachmentPlanner.publicVariantAttachmentPaths,
+        );
 
-          if (!revision) {
-            return [];
-          }
-
-          return [{
-            path: `content/${content.type}/${revision.slug}.md`,
-            mediaType: 'text/markdown; charset=utf-8',
-            content: revision.contentMd,
-          }];
-        });
+        return {
+          path,
+          mediaType: 'text/markdown; charset=utf-8',
+          content: [
+            createMarkdownFrontmatter({
+              id: content.id,
+              type: content.type,
+              slug: content.slug,
+              title: content.title,
+              status: content.status,
+              visibility: content.visibility,
+              listed: content.listed,
+              revision: content.publishedRevisionId,
+              tags: parseTags(content.tagsJson),
+              createdAt: revisions[0]?.createdAt ?? content.updatedAt,
+              updatedAt: content.updatedAt,
+              publishedAt: content.publishedAt,
+            }),
+            markdown,
+          ].filter(Boolean).join('\n\n'),
+        };
+      }), (file) => file.path);
       const jsonBackup = {
         path: 'backup/content.json',
         mediaType: 'application/json',
@@ -311,6 +334,8 @@ export function createContentExportService(
             byteSize: asset.byteSize,
             sha256: asset.sha256,
             sourceObjectKey: asset.sourceObjectKey,
+            attachmentPath: mediaAttachmentPlanner.sourceAttachmentPaths.get(asset.id) ??
+              createSourceAttachmentPath(asset),
             variants: sortedMediaVariants
               .filter((variant) => variant.assetId === asset.id)
               .map((variant) => ({
@@ -321,6 +346,8 @@ export function createContentExportService(
                 byteSize: variant.byteSize,
                 width: variant.width ?? undefined,
                 height: variant.height ?? undefined,
+                attachmentPath: mediaAttachmentPlanner.variantAttachmentPaths.get(variant.id) ??
+                  createVariantAttachmentPath(asset, variant),
               })),
           })),
         },
@@ -371,4 +398,149 @@ function stripContentShareSecrets(
   const { passwordHash: _passwordHash, ...share } = row;
 
   return share;
+}
+
+interface MarkdownFrontmatterInput {
+  id: string;
+  type: string;
+  slug: string;
+  title: string;
+  status: string;
+  visibility: string;
+  listed: boolean;
+  revision?: string | null;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string | null;
+}
+
+function createMarkdownFrontmatter(input: MarkdownFrontmatterInput): string {
+  return [
+    '---',
+    `id: ${formatFrontmatterScalar(input.id)}`,
+    `type: ${formatFrontmatterScalar(input.type)}`,
+    `slug: ${formatFrontmatterScalar(input.slug)}`,
+    `title: ${formatFrontmatterScalar(input.title)}`,
+    `status: ${formatFrontmatterScalar(input.status)}`,
+    `visibility: ${formatFrontmatterScalar(input.visibility)}`,
+    `listed: ${input.listed ? 'true' : 'false'}`,
+    `revision: ${input.revision ? formatFrontmatterScalar(input.revision) : 'null'}`,
+    'tags:',
+    ...input.tags.map((tag) => `  - ${formatFrontmatterScalar(tag)}`),
+    `createdAt: ${formatFrontmatterScalar(input.createdAt)}`,
+    `updatedAt: ${formatFrontmatterScalar(input.updatedAt)}`,
+    `publishedAt: ${input.publishedAt ? formatFrontmatterScalar(input.publishedAt) : 'null'}`,
+    '---',
+  ].join('\n');
+}
+
+function formatFrontmatterScalar(value: string): string {
+  return /^[A-Za-z0-9_.:/-]+$/.test(value) ? value : JSON.stringify(value);
+}
+
+function parseTags(tagsJson: string): string[] {
+  const parsed = JSON.parse(tagsJson) as unknown;
+  return Array.isArray(parsed) ? parsed.filter((tag): tag is string => typeof tag === 'string') : [];
+}
+
+function parseContentBlocks(bodyJson: string): ContentBlock[] {
+  const parsed = JSON.parse(bodyJson) as unknown;
+  return Array.isArray(parsed) ? parsed as ContentBlock[] : [];
+}
+
+function serializeContentBlocksForExport(
+  blocks: ContentBlock[],
+  markdownPath: string,
+  publicVariantAttachmentPaths: Map<string, string>,
+): string {
+  return blocks.map((block) => {
+    if (block.type !== 'image') {
+      return serializeContentBlocksToMarkdown([block]);
+    }
+
+    const attachmentPath = publicVariantAttachmentPaths.get(block.url);
+    if (!attachmentPath) {
+      return serializeContentBlocksToMarkdown([block]);
+    }
+
+    return `![${escapeMarkdownLinkText(block.alt ?? '')}](${
+      escapeMarkdownUrl(createRelativePath(markdownPath, attachmentPath))
+    })`;
+  }).filter(Boolean).join('\n\n');
+}
+
+function createMediaAttachmentPlanner(
+  mediaAssets: Array<typeof schema.mediaAssets.$inferSelect>,
+  mediaVariants: Array<typeof schema.mediaVariants.$inferSelect>,
+) {
+  const assetsById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
+  const sourceAttachmentPaths = new Map<string, string>();
+  const variantAttachmentPaths = new Map<string, string>();
+  const publicVariantAttachmentPaths = new Map<string, string>();
+
+  for (const asset of mediaAssets) {
+    sourceAttachmentPaths.set(asset.id, createSourceAttachmentPath(asset));
+  }
+
+  for (const variant of mediaVariants) {
+    const asset = assetsById.get(variant.assetId);
+    if (!asset) {
+      continue;
+    }
+
+    const attachmentPath = createVariantAttachmentPath(asset, variant);
+    variantAttachmentPaths.set(variant.id, attachmentPath);
+    publicVariantAttachmentPaths.set(
+      `/media/${variant.assetId}/${variant.variantKey}`,
+      attachmentPath,
+    );
+  }
+
+  return { publicVariantAttachmentPaths, sourceAttachmentPaths, variantAttachmentPaths };
+}
+
+function createSourceAttachmentPath(asset: typeof schema.mediaAssets.$inferSelect): string {
+  return `attachments/${asset.id}/source/${encodePathSegment(asset.filename)}`;
+}
+
+function createVariantAttachmentPath(
+  asset: typeof schema.mediaAssets.$inferSelect,
+  variant: typeof schema.mediaVariants.$inferSelect,
+): string {
+  return `attachments/${asset.id}/${encodePathSegment(variant.variantKey)}${
+    extensionForContentType(variant.contentType || asset.contentType)
+  }`;
+}
+
+function extensionForContentType(contentType: string): string {
+  switch (contentType) {
+    case 'image/jpeg':
+      return '.jpg';
+    case 'image/png':
+      return '.png';
+    case 'image/webp':
+      return '.webp';
+    case 'image/gif':
+      return '.gif';
+    default:
+      return '';
+  }
+}
+
+function createRelativePath(fromFile: string, toFile: string): string {
+  const depth = fromFile.split('/').slice(0, -1).filter(Boolean).length;
+  return `${'../'.repeat(depth)}${toFile}`;
+}
+
+function encodePathSegment(value: string): string {
+  return encodeURIComponent(value).replaceAll('%2F', '-');
+}
+
+function escapeMarkdownLinkText(text: string): string {
+  return text.replaceAll(/([\\\[\]])/g, '\\$1');
+}
+
+function escapeMarkdownUrl(url: string): string {
+  return url.replaceAll(')', '%29').replaceAll(' ', '%20');
 }

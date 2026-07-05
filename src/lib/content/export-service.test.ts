@@ -10,6 +10,7 @@ import { createContentService } from './content-service.ts';
 import { createContentExportService } from './export-service.ts';
 import { createMediaService } from '../media/media-service.ts';
 import type { MediaStorage, PutMediaObjectInput } from '../media/storage.ts';
+import { createMediaVariantPublicPath } from '../media/variants.ts';
 
 class MemoryExportStorage implements MediaStorage {
   readonly objects = new Map<string, Uint8Array>();
@@ -196,7 +197,9 @@ test('export service builds a site backup with markdown, json, and media manifes
       'media/manifest.json',
     ],
   );
-  assert.equal(backup.markdownFiles[0]?.content, '# Full Export\n\nPublished markdown.');
+  assert.match(backup.markdownFiles[0]?.content ?? '', /title: "Draft Export Title"\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /revision: revision-content-fixed-1-fixed\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /\n---\n\nDraft body\.$/);
   assert.equal(backup.jsonBackup.path, 'backup/content.json');
   assert.equal(backup.jsonBackup.content.contentItems[0]?.title, 'Draft Export Title');
   assert.equal(backup.mediaManifest.path, 'media/manifest.json');
@@ -208,6 +211,7 @@ test('export service builds a site backup with markdown, json, and media manifes
       byteSize: 11,
       sha256: media.sha256,
       sourceObjectKey: media.sourceObjectKey,
+      attachmentPath: 'attachments/media-asset-fixed/source/cover.png',
       variants: [],
     },
   ]);
@@ -334,4 +338,128 @@ test('site backup exports a stable JSON contract for all content asset tables', 
   assert.equal(JSON.stringify(backup.jsonBackup.content).includes('secret-password-hash'), false);
   assert.equal(JSON.stringify(backup.jsonBackup.content).includes('token_hash'), false);
   assert.equal(JSON.stringify(backup.jsonBackup.content).includes('password_hash'), false);
+});
+
+test('site backup exports every migratable content item as markdown with frontmatter', async () => {
+  const { contentService, database, exportService } = await createExportFixture();
+
+  const draft = await contentService.createDraft({
+    type: 'post',
+    slug: 'draft-note',
+    title: 'Draft Note',
+    excerpt: 'Draft excerpt.',
+    readingMinutes: 1,
+    tags: ['draft'],
+    body: [{ type: 'paragraph', text: 'Draft body.' }],
+  });
+  const privateContent = await contentService.createDraft({
+    type: 'knowledge',
+    slug: 'private-note',
+    title: 'Private Note',
+    excerpt: 'Private excerpt.',
+    readingMinutes: 2,
+    tags: ['private'],
+    body: [{ type: 'paragraph', text: 'Private body.' }],
+  });
+  const publicContent = await contentService.createDraft({
+    type: 'dynamic',
+    slug: 'public-note',
+    title: 'Public Note',
+    excerpt: 'Public excerpt.',
+    readingMinutes: 3,
+    tags: ['public'],
+    body: [{ type: 'paragraph', text: 'Public body.' }],
+  });
+  const published = await contentService.publishContent(publicContent.id);
+  await database.db
+    .update(schema.contentItems)
+    .set({ visibility: 'unlisted', listed: false })
+    .where(eq(schema.contentItems.id, publicContent.id));
+
+  const backup = await exportService.exportSiteBackup();
+
+  assert.deepEqual(
+    backup.markdownFiles.map((file) => file.path),
+    [
+      'content/dynamic/public-note.md',
+      'content/knowledge/private-note.md',
+      'content/post/draft-note.md',
+    ],
+  );
+  assert.match(backup.markdownFiles[0]?.content ?? '', /^---\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /id: content-fixed-3\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /type: dynamic\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /status: published\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /visibility: unlisted\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /listed: false\n/);
+  assert.match(
+    backup.markdownFiles[0]?.content ?? '',
+    new RegExp(`revision: ${published.publishedRevisionId}\\n`),
+  );
+  assert.match(backup.markdownFiles[0]?.content ?? '', /tags:\n  - public\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /createdAt: 2026-07-03T12:00:00.000Z\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /updatedAt: 2026-07-03T12:00:00.000Z\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /publishedAt: 2026-07-03T12:00:00.000Z\n/);
+  assert.match(backup.markdownFiles[0]?.content ?? '', /\n---\n\nPublic body\.$/);
+  assert.match(backup.markdownFiles[1]?.content ?? '', /visibility: private\n/);
+  assert.match(backup.markdownFiles[2]?.content ?? '', /status: draft\n/);
+  assert.match(backup.markdownFiles[2]?.content ?? '', /publishedAt: null\n/);
+  assert.equal(draft.status, 'draft');
+  assert.equal(privateContent.visibility, 'private');
+});
+
+test('site backup rewrites media references to relative attachment paths', async () => {
+  const { contentService, exportService, mediaService } = await createExportFixture();
+  const media = await mediaService.createSourceAsset({
+    filename: 'Cover Image.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('cover bytes'),
+  });
+  const variant = await mediaService.createPublicVariant({
+    assetId: media.id,
+    variantKey: 'article-1200w',
+    width: 1200,
+    height: 800,
+  });
+  const mediaUrl = createMediaVariantPublicPath(media.id, variant.variantKey);
+
+  await contentService.createDraft({
+    type: 'post',
+    slug: 'media-note',
+    title: 'Media Note',
+    excerpt: 'Media excerpt.',
+    readingMinutes: 1,
+    tags: ['media'],
+    body: [{ type: 'image', url: mediaUrl, alt: 'Cover' }],
+  });
+
+  const backup = await exportService.exportSiteBackup();
+
+  assert.match(
+    backup.markdownFiles[0]?.content ?? '',
+    /!\[Cover\]\(\.\.\/\.\.\/attachments\/media-asset-fixed\/article-1200w.png\)/,
+  );
+  assert.deepEqual(backup.mediaManifest.content.assets, [
+    {
+      id: media.id,
+      filename: 'Cover Image.png',
+      contentType: 'image/png',
+      byteSize: 11,
+      sha256: media.sha256,
+      sourceObjectKey: media.sourceObjectKey,
+      attachmentPath: 'attachments/media-asset-fixed/source/Cover%20Image.png',
+      variants: [
+        {
+          id: variant.id,
+          variantKey: 'article-1200w',
+          objectKey: variant.objectKey,
+          contentType: 'image/png',
+          byteSize: 11,
+          width: 1200,
+          height: 800,
+          attachmentPath: 'attachments/media-asset-fixed/article-1200w.png',
+        },
+      ],
+    },
+  ]);
 });
