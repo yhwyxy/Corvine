@@ -24,7 +24,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
 
   const rateLimitKey = getLoginRateLimitKey(request, email);
-  const rateLimit = adminLoginFailureLimiter.check(rateLimitKey);
+  const rateLimit = await adminLoginFailureLimiter.check(rateLimitKey);
 
   if (!rateLimit.allowed) {
     return createRateLimitedResponse(rateLimit);
@@ -35,7 +35,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const login = await auth.login({ email, password });
 
   if (!login) {
-    const failedAttempt = adminLoginFailureLimiter.consume(rateLimitKey);
+    const failedAttempt = await adminLoginFailureLimiter.consume(rateLimitKey);
 
     if (!failedAttempt.allowed) {
       return createRateLimitedResponse(failedAttempt);
@@ -53,7 +53,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return Response.json({ error: 'Invalid credentials' }, { status: 401 });
   }
 
-  adminLoginFailureLimiter.reset(rateLimitKey);
+  await adminLoginFailureLimiter.reset(rateLimitKey);
   await createAuditLogService(database).recordAuditLog({
     action: 'auth.login.success',
     outcome: 'success',

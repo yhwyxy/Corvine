@@ -34,7 +34,7 @@ const guardInput = {
   path: canonicalPath,
 }
 const guard =
-  findGuardFromIndex(defaultContentUpdateGuardIndex, guardInput) ??
+  await findGuardFromIndex(defaultContentUpdateGuardIndex, guardInput) ??
   await createContentUpdateGuardService(database).findActiveGuard(guardInput)
 
 applyHeaders(Astro.response, contentDetailCacheHeaders({

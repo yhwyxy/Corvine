@@ -87,7 +87,7 @@ export function createContentUpdateGuardService(
 
       await database.db.insert(schema.contentUpdateGuards).values(row);
       const guard = contentUpdateGuardFromRow(row);
-      recordGuardToIndex(index, guard);
+      await recordGuardToIndex(index, guard);
       return guard;
     },
 

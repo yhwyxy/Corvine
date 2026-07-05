@@ -178,3 +178,28 @@ npm run worker
 
 - `--once`：只执行一次所有注册 worker。
 - `--idle-delay-ms=1000`：daemon 空闲等待时间。
+
+## Shared Guard And Rate Limit Backend
+
+默认情况下，content update guard 快速索引和 admin rate limiter 使用进程内 memory backend，适合本地
+开发和单实例部署。
+
+多实例部署可配置通用 HTTP JSON KV backend：
+
+- `CORVINE_SHARED_BACKEND=http`
+- `CORVINE_SHARED_BACKEND_URL`
+- `CORVINE_SHARED_BACKEND_TOKEN`，可选 bearer token
+
+HTTP backend 接收 JSON 操作：
+
+```json
+{ "operation": "get", "key": "rate-limit:admin-login:..." }
+```
+
+```json
+{ "operation": "set", "key": "content-update-guards", "value": [], "ttlMs": 30000 }
+```
+
+rate limiter 在 shared backend 失败时 fail-closed：管理员写路径不会因为 KV/Redis-compatible
+backend 故障而放宽保护。content update guard index 作为快速路径使用；公开页面仍会回退查询数据库中的
+active guard。

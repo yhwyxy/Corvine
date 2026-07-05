@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   findGuardFromIndex,
+  HttpContentUpdateGuardIndex,
   InMemoryContentUpdateGuardIndex,
   recordGuardToIndex,
 } from './content-update-guard-index.ts';
+import { HttpSharedBackend } from '../security/rate-limit.ts';
 import type { ContentUpdateGuard } from './content-update-guards.ts';
 
 function createGuard(
@@ -86,4 +88,47 @@ test('content update guard index ignores expired guards and returns newest activ
     undefined,
   );
   assert.equal(findGuardFromIndex(index, {}, new Date('2026-07-04T12:00:13.000Z')), undefined);
+});
+
+test('http shared backend shares content update guards across index instances', async () => {
+  const store = new Map<string, unknown>();
+  const fetch = async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as {
+      operation: 'get' | 'set' | 'delete';
+      key: string;
+      value?: unknown;
+    };
+
+    if (body.operation === 'get') {
+      return Response.json({ value: store.get(body.key) ?? null });
+    }
+
+    if (body.operation === 'set') {
+      store.set(body.key, body.value);
+      return Response.json({ ok: true });
+    }
+
+    store.delete(body.key);
+    return Response.json({ ok: true });
+  };
+  const backendA = new HttpSharedBackend({ endpoint: 'https://kv.example.test/corvine', fetch });
+  const backendB = new HttpSharedBackend({ endpoint: 'https://kv.example.test/corvine', fetch });
+  const writer = new HttpContentUpdateGuardIndex({ backend: backendA });
+  const reader = new HttpContentUpdateGuardIndex({ backend: backendB });
+  const guard = createGuard({
+    id: 'guard-http',
+    contentId: 'content-http',
+    path: '/blog/http-guard/',
+  });
+
+  await recordGuardToIndex(writer, guard);
+
+  assert.deepEqual(
+    await findGuardFromIndex(
+      reader,
+      { path: '/blog/http-guard/' },
+      new Date('2026-07-04T12:00:01.000Z'),
+    ),
+    guard,
+  );
 });
