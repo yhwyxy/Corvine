@@ -7,6 +7,7 @@ const AdminKnowledgePanel = React.lazy(() => import('./AdminKnowledgePanel.tsx')
 const AdminMediaLibrary = React.lazy(() => import('./AdminMediaLibrary.tsx'));
 const AdminOperationsPanel = React.lazy(() => import('./AdminOperationsPanel.tsx'));
 const AdminRevisionsPanel = React.lazy(() => import('./AdminRevisionsPanel.tsx'));
+const AdminRumPanel = React.lazy(() => import('./AdminRumPanel.tsx'));
 const AdminSettingsPanel = React.lazy(() => import('./AdminSettingsPanel.tsx'));
 const AdminSharesPanel = React.lazy(() => import('./AdminSharesPanel.tsx'));
 const AdminTagsPanel = React.lazy(() => import('./AdminTagsPanel.tsx'));
@@ -171,6 +172,10 @@ function AdminShellRouteView({ payload }: { payload: AdminShellPayload }) {
 
   if (payload.kind === 'operations') {
     return <AdminOperationsPanel {...payload.props} />;
+  }
+
+  if (payload.kind === 'rum') {
+    return <AdminRumPanel initialModel={payload.model} />;
   }
 
   if (payload.kind === 'settings') {

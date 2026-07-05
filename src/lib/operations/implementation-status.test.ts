@@ -113,3 +113,11 @@ test('implementation status records persistent site settings', () => {
   assert.match(status, /canonicalizeSiteSettings/);
   assert.match(status, /validateSiteSettings/);
 });
+
+test('implementation status records rum operations dashboard', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  assert.match(status, /RUM operations dashboard/i);
+  assert.match(status, /\/api\/admin\/performance\/rum/);
+  assert.doesNotMatch(status, /RUM 已有匿名存储与聚合 service，但还没有后台 dashboard/);
+});

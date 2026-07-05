@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { loadAdminShellPageData, type AdminShellLoaderDependencies } from './admin-shell-loader.ts';
 import type { ContentItem } from '../content/types.ts';
 import type { SiteSettings } from '../settings/site-settings.ts';
+import { createRumOperationsModel } from '../performance/rum-operations.ts';
 
 const contentItem = {
   id: 'content-1',
@@ -71,6 +72,15 @@ function createDependencies(calls: string[]): AdminShellLoaderDependencies {
         theme: { mode: 'system', accentColor: '#3f6f5f' },
         observability: { rumEnabled: false },
       } satisfies SiteSettings;
+    },
+    getRumOperationsModel: async () => {
+      calls.push('rum:model');
+      return createRumOperationsModel({
+        aggregate: {
+          totalCount: 1,
+          metrics: [{ name: 'LCP', count: 1, averageValue: 3200 }],
+        },
+      });
     },
   };
 }
@@ -152,4 +162,20 @@ test('admin shell loader returns settings payload without loading content or med
 
   assert.equal(pageData.payload.props.initialSettings.siteName, 'Corvine');
   assert.equal(pageData.payload.props.endpoint, '/api/admin/settings');
+});
+
+test('admin shell loader returns rum payload without loading content or media', async () => {
+  const calls: string[] = [];
+  const pageData = await loadAdminShellPageData('/admin/performance/', createDependencies(calls));
+
+  assert.equal(pageData.payload.kind, 'rum');
+  assert.deepEqual(calls, ['rum:model']);
+
+  if (pageData.payload.kind !== 'rum') {
+    assert.fail('expected rum payload');
+  }
+
+  assert.equal(pageData.payload.model.title, '性能观测');
+  assert.equal(pageData.payload.model.endpoint, '/api/admin/performance/rum');
+  assert.equal(pageData.payload.model.metrics[0]?.name, 'LCP');
 });

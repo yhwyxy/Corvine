@@ -12,12 +12,12 @@
 - Portable Markdown rich blocks：table、Mermaid、math、internal link、custom JSON block 已进入 ContentBlock、Markdown/export、Plate round-trip 和 public renderer。
 - Cloudflare compatibility smoke check：`npm run check:cloudflare-compat` 阻断公开/edge-candidate 源码中的 Node-only 运行时假设。
 - Performance observability storage：`/api/rum` 可持久化匿名 Web Vitals 到 `rum_metrics`，并提供 path/time 聚合 service；`npm run lighthouse:local` 输出本地 Lighthouse 验收命令。
+- RUM operations dashboard：匿名 RUM 指标继续写入 `rum_metrics`；后台新增 `/api/admin/performance/rum` 和 `/admin/performance/`，按 Core Web Vitals 阈值生成 ok/warning/critical 状态和退化提示。
 - Phase 7 production hardening：生产配置诊断、通用 HTTP CDN purge provider、worker runtime、shared guard/rate-limit backend、audit operations、media restore apply、revision/autosave、AI safeguards、performance budget 和 operations runbook 已落地。
 - Persistent site settings：后台 `/admin/settings/` 已从 runtime diagnostics 入口升级为持久化 settings 模型，提供 `canonicalizeSiteSettings` / `validateSiteSettings` / diagnostics，并通过 `/api/admin/settings` 管理站点名称、描述、主题模式、强调色和 RUM 开关记录。
 
 ### Foundation Only
 
-- RUM 已有匿名存储与聚合 service，但还没有后台 dashboard、告警或长期报表。
 - Lighthouse 仍是本地 helper 与文档化流程，仓库不内置 Lighthouse 依赖、CI 阈值执行器或历史报告归档。
 - Shared guard/rate-limit backend 已有 memory 与 HTTP JSON KV 接口；托管 Redis/KV provider 适配和运维模板仍未内置。
 - AI provider 管理仍以环境变量和代码配置为主，后台多 provider 管理界面未实现。
