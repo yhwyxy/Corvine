@@ -591,3 +591,40 @@ test('content service updates full draft metadata for admin editing', async () =
   assert.equal(updated.series, 'Phase 2');
   assert.equal(updated.location, 'Shanghai');
 });
+
+test('content service restores an old revision into the draft without changing published revision', async () => {
+  const { service } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'post',
+    slug: 'restore-old-revision',
+    title: 'First Title',
+    excerpt: 'First excerpt.',
+    readingMinutes: 2,
+    tags: ['first'],
+    body: [{ type: 'paragraph', text: 'First body.' }],
+  });
+  const firstPublished = await service.publishContent(draft.id);
+  await service.updateDraft(draft.id, {
+    title: 'Second Title',
+    excerpt: 'Second excerpt.',
+    readingMinutes: 3,
+    tags: ['second'],
+    body: [{ type: 'paragraph', text: 'Second body.' }],
+  });
+  const secondPublished = await service.publishContent(draft.id);
+  await service.updateDraft(draft.id, {
+    title: 'Current Draft Title',
+    body: [{ type: 'paragraph', text: 'Current draft body.' }],
+  });
+
+  const restored = await service.restoreRevision(draft.id, firstPublished.publishedRevisionId);
+  const revisions = await service.listRevisions(draft.id);
+
+  assert.equal(restored.title, 'First Title');
+  assert.deepEqual(restored.body, [{ type: 'paragraph', text: 'First body.' }]);
+  assert.equal(restored.publishedRevisionId, secondPublished.publishedRevisionId);
+  assert.equal(revisions[0]?.reason, 'restore');
+  assert.equal(revisions[0]?.title, 'Current Draft Title');
+  assert.deepEqual(revisions[0]?.body, [{ type: 'paragraph', text: 'Current draft body.' }]);
+});
