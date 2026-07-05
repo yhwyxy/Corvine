@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadAdminShellPageData, type AdminShellLoaderDependencies } from './admin-shell-loader.ts';
 import type { ContentItem } from '../content/types.ts';
+import type { SiteSettings } from '../settings/site-settings.ts';
 
 const contentItem = {
   id: 'content-1',
@@ -61,6 +62,15 @@ function createDependencies(calls: string[]): AdminShellLoaderDependencies {
         { name: 'Architecture', slug: 'architecture', visibility: 'public', contentCount: 2 },
         { name: 'Draft Workflow', slug: 'draft-workflow', visibility: 'internal', contentCount: 1 },
       ];
+    },
+    getSiteSettings: async () => {
+      calls.push('settings:get');
+      return {
+        siteName: 'Corvine',
+        siteDescription: 'Corvine keeps public reading light and private drafting separate.',
+        theme: { mode: 'system', accentColor: '#3f6f5f' },
+        observability: { rumEnabled: false },
+      } satisfies SiteSettings;
     },
   };
 }
@@ -127,4 +137,19 @@ test('admin shell loader returns not-found payload for unknown admin routes', as
     message: '/admin/missing/ 不属于后台 SPA shell 已知路由。',
   });
   assert.deepEqual(calls, []);
+});
+
+test('admin shell loader returns settings payload without loading content or media', async () => {
+  const calls: string[] = [];
+  const pageData = await loadAdminShellPageData('/admin/settings/', createDependencies(calls));
+
+  assert.equal(pageData.payload.kind, 'settings');
+  assert.deepEqual(calls, ['settings:get']);
+
+  if (pageData.payload.kind !== 'settings') {
+    assert.fail('expected settings payload');
+  }
+
+  assert.equal(pageData.payload.props.initialSettings.siteName, 'Corvine');
+  assert.equal(pageData.payload.props.endpoint, '/api/admin/settings');
 });

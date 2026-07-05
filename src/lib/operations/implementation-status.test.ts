@@ -105,3 +105,11 @@ test('implementation status records unified media access policy', () => {
   assert.match(status, /canAccessMedia/);
   assert.match(status, /admin-source-proxy/);
 });
+
+test('implementation status records persistent site settings', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  assert.match(status, /Persistent site settings/i);
+  assert.match(status, /canonicalizeSiteSettings/);
+  assert.match(status, /validateSiteSettings/);
+});

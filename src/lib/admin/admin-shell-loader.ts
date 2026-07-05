@@ -18,6 +18,12 @@ import { getContentDatabase } from '../db/runtime.ts';
 import * as schema from '../db/schema.ts';
 import { createAdminMediaRows, type AdminMediaRow } from '../media/admin-media.ts';
 import { getMediaService } from '../media/runtime.ts';
+import {
+  createSiteSettingsService,
+  diagnoseSiteSettings,
+  type SiteSettings,
+} from '../settings/site-settings.ts';
+import type { AdminSettingsPanelProps } from '../../components/admin/AdminSettingsPanel.tsx';
 import { createAdminShellModel, type AdminShellModel } from './admin-shell.ts';
 
 export type AdminShellPayload =
@@ -38,6 +44,7 @@ export type AdminShellPayload =
   | { kind: 'media'; props: AdminMediaLibraryProps }
   | { kind: 'tags'; props: AdminTagsPanelProps }
   | { kind: 'operations'; props: AdminOperationsPanelProps; activeKey: AdminOperationKey }
+  | { kind: 'settings'; props: AdminSettingsPanelProps }
   | { kind: 'not-found'; title: string; message: string };
 
 export interface AdminShellPageData {
@@ -82,6 +89,7 @@ export interface AdminShellLoaderDependencies {
   }>;
   listMediaRows(): Promise<AdminMediaRow[]>;
   listTags(): Promise<ListedTag[]>;
+  getSiteSettings(): Promise<SiteSettings>;
 }
 
 export async function loadAdminShellPageData(
@@ -217,6 +225,21 @@ export async function loadAdminShellPageData(
     };
   }
 
+  if (route.dataKind === 'settings') {
+    const settings = await dependencies.getSiteSettings();
+    return {
+      model,
+      payload: {
+        kind: 'settings',
+        props: {
+          initialSettings: settings,
+          diagnostics: diagnoseSiteSettings(settings),
+          endpoint: '/api/admin/settings',
+        },
+      },
+    };
+  }
+
   return createNotFoundPageData(model, `${route.pathname} 不属于后台 SPA shell 已知路由。`);
 }
 
@@ -268,6 +291,10 @@ function createRuntimeDependencies(): AdminShellLoaderDependencies {
     async listTags() {
       const tags = createTagService(await getContentDatabase());
       return tags.listTags({ visibility: 'all' });
+    },
+    async getSiteSettings() {
+      const database = await getContentDatabase();
+      return createSiteSettingsService(database).getSettings();
     },
   };
 }

@@ -13,6 +13,7 @@
 - Cloudflare compatibility smoke check：`npm run check:cloudflare-compat` 阻断公开/edge-candidate 源码中的 Node-only 运行时假设。
 - Performance observability storage：`/api/rum` 可持久化匿名 Web Vitals 到 `rum_metrics`，并提供 path/time 聚合 service；`npm run lighthouse:local` 输出本地 Lighthouse 验收命令。
 - Phase 7 production hardening：生产配置诊断、通用 HTTP CDN purge provider、worker runtime、shared guard/rate-limit backend、audit operations、media restore apply、revision/autosave、AI safeguards、performance budget 和 operations runbook 已落地。
+- Persistent site settings：后台 `/admin/settings/` 已从 runtime diagnostics 入口升级为持久化 settings 模型，提供 `canonicalizeSiteSettings` / `validateSiteSettings` / diagnostics，并通过 `/api/admin/settings` 管理站点名称、描述、主题模式、强调色和 RUM 开关记录。
 
 ### Foundation Only
 

@@ -311,6 +311,11 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON rum_metrics(path, created_at, id)`,
       `CREATE INDEX IF NOT EXISTS rum_metrics_name_created_idx
         ON rum_metrics(name, created_at)`,
+      `CREATE TABLE IF NOT EXISTS site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

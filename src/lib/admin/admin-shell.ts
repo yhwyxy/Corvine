@@ -22,6 +22,7 @@ export type AdminShellDataKind =
   | 'media'
   | 'tags'
   | 'operations'
+  | 'settings'
   | 'not-found';
 
 export interface AdminShellRouteMatch {
@@ -54,7 +55,6 @@ export interface AdminShellModel {
 const operationRoutes = new Map<string, { key: AdminOperationKey; title: string }>([
   ['jobs', { key: 'jobs', title: '后台任务' }],
   ['audit', { key: 'audit', title: '审计日志' }],
-  ['settings', { key: 'settings', title: '站点设置' }],
 ]);
 
 export const adminShellNavItems: AdminShellNavItem[] = [
@@ -63,7 +63,7 @@ export const adminShellNavItems: AdminShellNavItem[] = [
   { key: 'media', label: '媒体', href: '/admin/media/', group: 'library', dataKind: 'media' },
   { key: 'jobs', label: '任务', href: '/admin/jobs/', group: 'operations', dataKind: 'operations' },
   { key: 'audit', label: '审计', href: '/admin/audit/', group: 'operations', dataKind: 'operations' },
-  { key: 'settings', label: '设置', href: '/admin/settings/', group: 'operations', dataKind: 'operations' },
+  { key: 'settings', label: '设置', href: '/admin/settings/', group: 'operations', dataKind: 'settings' },
   { key: 'tags', label: '标签', href: '/admin/tags/', group: 'operations', dataKind: 'tags' },
 ];
 
@@ -152,6 +152,16 @@ export function matchAdminShellRoute(pathname: string): AdminShellRouteMatch {
       pathname: normalized,
       canonicalPath: '/admin/tags/',
       title: '标签管理',
+    });
+  }
+
+  if (section === 'settings' && segments.length === 2) {
+    return createMatch({
+      key: 'settings',
+      dataKind: 'settings',
+      pathname: normalized,
+      canonicalPath: '/admin/settings/',
+      title: '站点设置',
     });
   }
 

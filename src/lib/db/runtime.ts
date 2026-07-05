@@ -13,6 +13,10 @@ export async function getContentDatabase(): Promise<ContentDatabase> {
   return databasePromise;
 }
 
+export function resetContentDatabaseForTesting(): void {
+  databasePromise = undefined;
+}
+
 export async function getContentRepository() {
   return createContentRepository(await getContentDatabase());
 }
