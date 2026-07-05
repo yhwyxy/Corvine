@@ -23,6 +23,26 @@ export function requireSameOriginRequest(request: Request | undefined): Response
   return forbiddenResponse();
 }
 
+export function requireSameOriginAdminRequest(request: Request | undefined): Response | undefined {
+  if (!request) {
+    return undefined;
+  }
+
+  const origin = request.headers.get('origin');
+
+  if (origin) {
+    return isSameOrigin(origin, request.url) ? undefined : forbiddenResponse();
+  }
+
+  const fetchSite = request.headers.get('sec-fetch-site')?.toLowerCase();
+
+  if (!fetchSite || TRUSTED_FETCH_SITES.has(fetchSite)) {
+    return undefined;
+  }
+
+  return forbiddenResponse();
+}
+
 function isSameOrigin(origin: string, requestUrl: string): boolean {
   try {
     return new URL(origin).origin === new URL(requestUrl).origin;

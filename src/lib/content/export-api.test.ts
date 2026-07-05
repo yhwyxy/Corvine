@@ -110,6 +110,8 @@ test('content export API returns the published content package for admins', asyn
 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(body.export.type, 'single-content');
+  assert.equal(body.export.contentPackage.markdown.path, 'content/post/api-export.md');
   assert.equal(body.contentPackage.manifest.path, 'manifest.json');
   assert.equal(body.contentPackage.markdown.path, 'content/post/api-export.md');
   assert.equal(body.contentPackage.markdown.content, '# API Export\n\nSnapshot markdown.');
@@ -131,6 +133,29 @@ test('content export API returns the published content package for admins', asyn
   assert.equal(exportAuditLog?.outcome, 'success');
   assert.equal(exportAuditLog?.actorEmail, 'admin@corvine.app');
   assert.equal(exportAuditLog?.entityType, 'content');
+  assert.deepEqual(exportAuditLog?.metadata, {
+    exportType: 'single-content',
+    contentCount: 1,
+    mediaCount: 0,
+    slug: 'api-export',
+    type: 'post',
+  });
+});
+
+test('content export API rejects cross-origin admin exports', async () => {
+  const fixture = await createRouteFixture();
+  const { GET } = await import('../../pages/api/admin/content/[id]/export.ts');
+
+  const response = await GET({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: fixture.contentId },
+    request: new Request('https://corvine.local/api/admin/content/content-fixed/export', {
+      headers: { origin: 'https://evil.example' },
+    }),
+  } as never);
+
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
 });
 
 test('site export API returns a full JSON and markdown backup for admins', async () => {
@@ -144,10 +169,13 @@ test('site export API returns a full JSON and markdown backup for admins', async
 
   const response = await GET({
     cookies: cookiesWithSession(fixture.token),
+    request: new Request('https://corvine.local/api/admin/export'),
   } as never);
   const body = await response.json();
 
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(body.export.type, 'site-backup');
   assert.equal(body.siteBackup.manifest.path, 'manifest.json');
   assert.equal(body.siteBackup.jsonBackup.path, 'backup/content.json');
   assert.equal(body.siteBackup.markdownFiles[0].path, 'content/post/api-export.md');
@@ -159,4 +187,54 @@ test('site export API returns a full JSON and markdown backup for admins', async
   assert.equal(exportAuditLog?.outcome, 'success');
   assert.equal(exportAuditLog?.actorEmail, 'admin@corvine.app');
   assert.equal(exportAuditLog?.entityType, 'site');
+  assert.equal(exportAuditLog?.metadata.exportType, 'site-backup');
+  assert.equal(exportAuditLog?.metadata.contentCount, 1);
+  assert.equal(exportAuditLog?.metadata.mediaCount, 0);
+});
+
+test('site export API returns stable JSON backup and markdown package response shapes', async () => {
+  const fixture = await createRouteFixture();
+  const { GET } = await import('../../pages/api/admin/export.ts');
+
+  const jsonResponse = await GET({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('https://corvine.local/api/admin/export?format=json'),
+  } as never);
+  const jsonBody = await jsonResponse.json();
+
+  assert.equal(jsonResponse.status, 200);
+  assert.equal(jsonResponse.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(jsonBody.export.type, 'json-backup');
+  assert.equal(jsonBody.export.jsonBackup.path, 'backup/content.json');
+  assert.equal(jsonBody.export.jsonBackup.content.schemaVersion, 1);
+  assert.equal(jsonBody.siteBackup, undefined);
+
+  const markdownResponse = await GET({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('https://corvine.local/api/admin/export?format=markdown'),
+  } as never);
+  const markdownBody = await markdownResponse.json();
+
+  assert.equal(markdownResponse.status, 200);
+  assert.equal(markdownResponse.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(markdownBody.export.type, 'markdown-package');
+  assert.equal(markdownBody.export.manifest.path, 'manifest.json');
+  assert.equal(markdownBody.export.markdownFiles[0].path, 'content/post/api-export.md');
+  assert.equal(markdownBody.export.mediaManifest.path, 'media/manifest.json');
+  assert.equal(markdownBody.siteBackup, undefined);
+});
+
+test('site export API rejects cross-origin admin exports', async () => {
+  const fixture = await createRouteFixture();
+  const { GET } = await import('../../pages/api/admin/export.ts');
+
+  const response = await GET({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('https://corvine.local/api/admin/export', {
+      headers: { origin: 'https://evil.example' },
+    }),
+  } as never);
+
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
 });
