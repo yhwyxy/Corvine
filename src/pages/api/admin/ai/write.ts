@@ -12,7 +12,15 @@ import { getContentDatabase } from '../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 
 const maxWritingTextLength = 4000;
-const writingActions = new Set(['improve', 'summarize', 'expand', 'shorten', 'tone']);
+const writingActions = new Set([
+  'improve',
+  'summarize',
+  'expand',
+  'shorten',
+  'tone',
+  'continue',
+  'translate',
+]);
 
 interface WritingProviderConfig {
   provider: AiProvider;
@@ -64,16 +72,31 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
 
   const { provider, providerName } = providerConfig;
-  const generated = await provider.generateText({
+  const generationInput = {
     system: 'You are a concise editorial assistant for an admin writing workflow.',
     prompt: createWritingPrompt(validation),
     temperature: 0.3,
     maxOutputTokens: 700,
-  });
+  };
   const metadata = {
     action: validation.action,
     textLength: validation.text.length,
   };
+
+  if (isStreamingWritingRequest(request)) {
+    return streamWritingResponse({
+      provider,
+      providerName,
+      generationInput,
+      metadata,
+      usageService,
+      auditLogs,
+      request,
+      session,
+    });
+  }
+
+  const generated = await provider.generateText(generationInput);
 
   await usageService.recordUsage({
     operation: 'admin_ai.write',
@@ -139,6 +162,93 @@ function validateWritingInput(body: unknown) {
 
 function isWritingAction(value: unknown): value is string {
   return typeof value === 'string' && writingActions.has(value);
+}
+
+function isStreamingWritingRequest(request: Request): boolean {
+  const url = new URL(request.url);
+  return url.searchParams.get('stream') === '1' ||
+    request.headers.get('accept')?.includes('text/event-stream') === true;
+}
+
+function streamWritingResponse({
+  provider,
+  providerName,
+  generationInput,
+  metadata,
+  usageService,
+  auditLogs,
+  request,
+  session,
+}: {
+  provider: AiProvider;
+  providerName: string;
+  generationInput: Parameters<AiProvider['generateText']>[0];
+  metadata: { action: string; textLength: number };
+  usageService: ReturnType<typeof createAiUsageService>;
+  auditLogs: ReturnType<typeof createAuditLogService>;
+  request: Request;
+  session: NonNullable<Awaited<ReturnType<typeof requireAdminSession>>>;
+}) {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let model = 'unknown';
+      let usage = {
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+      };
+
+      try {
+        for await (const chunk of provider.streamText(generationInput)) {
+          if (chunk.model) {
+            model = chunk.model;
+          }
+
+          if (chunk.usage) {
+            usage = chunk.usage;
+          }
+
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+        }
+
+        const streamedMetadata = { ...metadata, streamed: true };
+        await usageService.recordUsage({
+          operation: 'admin_ai.write',
+          provider: providerName,
+          model,
+          usage,
+          actorId: session.user.id,
+          actorEmail: session.user.email,
+          metadata: streamedMetadata,
+        });
+        await auditLogs.recordAuditLog({
+          action: 'admin_ai.write',
+          outcome: 'success',
+          actorId: session.user.id,
+          actorEmail: session.user.email,
+          metadata: streamedMetadata,
+          ...getAuditRequestContext(request),
+        });
+        controller.close();
+      } catch (error) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+          textDelta: '',
+          done: true,
+          error: error instanceof Error ? error.message : String(error),
+        })}\n\n`));
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      ...privateCacheHeaders(),
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'X-Accel-Buffering': 'no',
+    },
+  });
 }
 
 async function checkDailyTokenBudget(

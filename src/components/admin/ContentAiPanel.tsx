@@ -28,6 +28,8 @@ const actionLabel: Record<AdminAiWritingAction, string> = {
   expand: '扩写',
   shorten: '压缩',
   tone: '调性',
+  continue: '续写',
+  translate: '翻译',
 };
 
 const targetLabel: Record<AiSuggestionTarget, string> = {
@@ -84,11 +86,24 @@ export default function ContentAiPanel({
     setBusy(true);
     setStatus('');
 
-    const response = await fetch('/api/admin/ai/write', {
+    const response = await fetch('/api/admin/ai/write?stream=1', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Accept': 'text/event-stream',
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify(buildAiWritingRequest(action, sourceText)),
     });
+
+    if (response.ok && response.body && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+      const streamedText = await readSuggestionStream(response.body, (text) => {
+        setSuggestion(text);
+      });
+      setBusy(false);
+      setSuggestion(streamedText);
+      setStatus('建议已生成');
+      return;
+    }
 
     const body = await response.json().catch(() => ({ error: 'AI suggestion failed' }));
     setBusy(false);
@@ -246,4 +261,51 @@ function indexAnalyses(values: Array<SerializedAnalysis | null>) {
 
     return result;
   }, {});
+}
+
+async function readSuggestionStream(
+  body: ReadableStream<Uint8Array>,
+  onText: (text: string) => void,
+): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop() ?? '';
+
+    for (const event of events) {
+      const chunk = parseSuggestionEvent(event);
+      if (!chunk) {
+        continue;
+      }
+
+      text += chunk.textDelta;
+      onText(text);
+    }
+  }
+
+  return text;
+}
+
+function parseSuggestionEvent(event: string): { textDelta: string } | undefined {
+  const dataLine = event.split(/\r?\n/).find((line) => line.startsWith('data:'));
+  if (!dataLine) {
+    return undefined;
+  }
+
+  const payload = JSON.parse(dataLine.slice('data:'.length).trim()) as {
+    textDelta?: unknown;
+  };
+  return typeof payload.textDelta === 'string'
+    ? { textDelta: payload.textDelta }
+    : undefined;
 }

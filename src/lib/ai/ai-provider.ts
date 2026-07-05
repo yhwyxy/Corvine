@@ -22,6 +22,13 @@ export interface GenerateTextResult {
   usage: AiTokenUsage;
 }
 
+export interface GenerateTextChunk {
+  textDelta: string;
+  done?: boolean;
+  usage?: AiTokenUsage;
+  model?: string;
+}
+
 export interface GenerateJsonResult<TJson> {
   json: TJson;
   model: string;
@@ -30,6 +37,7 @@ export interface GenerateJsonResult<TJson> {
 
 export interface AiProvider {
   generateText(input: GenerateTextInput): Promise<GenerateTextResult>;
+  streamText(input: GenerateTextInput): AsyncIterable<GenerateTextChunk>;
   generateJson<TJson extends Record<string, unknown>>(
     input: GenerateJsonInput,
   ): Promise<GenerateJsonResult<TJson>>;
@@ -54,6 +62,19 @@ interface OpenAiChatCompletionResponse {
     completion_tokens?: number;
     total_tokens?: number;
   };
+  error?: {
+    message?: string;
+  };
+}
+
+interface OpenAiChatCompletionStreamChunk {
+  model?: string;
+  choices?: Array<{
+    delta?: {
+      content?: string;
+    };
+  }>;
+  usage?: OpenAiChatCompletionResponse['usage'];
   error?: {
     message?: string;
   };
@@ -115,9 +136,75 @@ export function createOpenAiCompatibleProvider(
     };
   }
 
+  async function* streamChatCompletion(input: GenerateTextInput): AsyncIterable<GenerateTextChunk> {
+    const body: Record<string, unknown> = {
+      model: options.model,
+      messages: createMessages(input),
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+
+    if (input.temperature !== undefined) {
+      body.temperature = input.temperature;
+    }
+
+    if (input.maxOutputTokens !== undefined) {
+      body.max_tokens = input.maxOutputTokens;
+    }
+
+    const headers = new Headers({ 'content-type': 'application/json' });
+    if (options.apiKey) {
+      headers.set('authorization', `Bearer ${options.apiKey}`);
+    }
+
+    const response = await fetchImpl(
+      new Request(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+
+    if (!response.ok) {
+      throw new Error(`AI provider stream request failed (${response.status})`);
+    }
+
+    if (!response.body) {
+      throw new Error('AI provider stream response did not include a body');
+    }
+
+    let model = options.model;
+    let usage = zeroUsage();
+
+    for await (const chunk of parseOpenAiStream(response.body)) {
+      if (chunk.error?.message) {
+        throw new Error(`AI provider stream failed: ${chunk.error.message}`);
+      }
+
+      if (chunk.model) {
+        model = chunk.model;
+      }
+
+      if (chunk.usage) {
+        usage = normalizeUsage(chunk.usage);
+      }
+
+      const textDelta = chunk.choices?.[0]?.delta?.content;
+      if (textDelta) {
+        yield { textDelta, model };
+      }
+    }
+
+    yield { textDelta: '', done: true, usage, model };
+  }
+
   return {
     generateText(input) {
       return createChatCompletion(input);
+    },
+
+    streamText(input) {
+      return streamChatCompletion(input);
     },
 
     async generateJson<TJson extends Record<string, unknown>>(input: GenerateJsonInput) {
@@ -152,7 +239,7 @@ export interface FakeAiProviderOptions {
 }
 
 export interface FakeAiProviderCall {
-  method: 'generateText' | 'generateJson';
+  method: 'generateText' | 'streamText' | 'generateJson';
   input: GenerateTextInput | GenerateJsonInput;
 }
 
@@ -175,6 +262,17 @@ export class FakeAiProvider implements AiProvider {
 
     return {
       text: this.textResponses.shift() ?? '',
+      model: this.model,
+      usage: this.usage,
+    };
+  }
+
+  async *streamText(input: GenerateTextInput): AsyncIterable<GenerateTextChunk> {
+    this.calls.push({ method: 'streamText', input });
+
+    yield {
+      textDelta: this.textResponses.shift() ?? '',
+      done: true,
       model: this.model,
       usage: this.usage,
     };
@@ -226,6 +324,48 @@ function zeroUsage(): AiTokenUsage {
     outputTokens: 0,
     totalTokens: 0,
   };
+}
+
+async function* parseOpenAiStream(
+  body: ReadableStream<Uint8Array>,
+): AsyncIterable<OpenAiChatCompletionStreamChunk> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) {
+        continue;
+      }
+
+      const data = trimmed.slice('data:'.length).trim();
+      if (!data || data === '[DONE]') {
+        continue;
+      }
+
+      yield JSON.parse(data) as OpenAiChatCompletionStreamChunk;
+    }
+  }
+
+  buffer += decoder.decode();
+  const trailing = buffer.trim();
+  if (trailing.startsWith('data:')) {
+    const data = trailing.slice('data:'.length).trim();
+    if (data && data !== '[DONE]') {
+      yield JSON.parse(data) as OpenAiChatCompletionStreamChunk;
+    }
+  }
 }
 
 function parseJsonResult<TJson extends Record<string, unknown>>(text: string): TJson {

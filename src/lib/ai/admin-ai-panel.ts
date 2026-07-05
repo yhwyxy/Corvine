@@ -1,4 +1,12 @@
-export const adminAiWritingActions = ['improve', 'summarize', 'expand', 'shorten', 'tone'] as const;
+export const adminAiWritingActions = [
+  'improve',
+  'summarize',
+  'expand',
+  'shorten',
+  'tone',
+  'continue',
+  'translate',
+] as const;
 
 export type AdminAiWritingAction = (typeof adminAiWritingActions)[number];
 export type AiSuggestionTarget = 'title' | 'excerpt' | 'bodyText';
