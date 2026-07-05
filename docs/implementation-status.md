@@ -5,6 +5,7 @@
 ### Implemented
 
 - Media variant publish gate：上传生成的 image variants 默认 private；发布内容只公开正文引用的 media variant，归档会撤销引用 variant 并清理 public object。
+- Unified media access policy：公开 media variant route 和后台 source preview proxy 都通过 `canAccessMedia` 判定；公开页面仍只读取 public variant，私有源文件预览继续走 admin-only 后端鉴权转发并使用 `private, no-store`，成功响应标记 `X-Corvine-Media-Access: admin-source-proxy`。
 - Admin tag management closed loop：`tags` / `content_tags` 支持 public/internal 标签创建、搜索、编辑、删除影响预览和确认删除；后台 `/admin/tags/` 已接入 React SPA shell，可过滤标签并通过 `/api/admin/tags` 写入闭环保持 private admin cache。
 - Admin React SPA shell：后台 `/admin/**` 现在由 `src/pages/admin/[...slug].astro` 统一校验管理员 session、设置 `private, no-store`，并挂载单个 React `AdminAppShell`；内容工作台、Plate 编辑器、媒体库、任务、审计、设置、标签、版本和分享设置通过 shell route model 与 `/api/admin/shell` 保持同一 SPA 路由边界。
 - AI streaming writing：AI provider 支持 streaming contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in，usage/audit 仍完整记录。

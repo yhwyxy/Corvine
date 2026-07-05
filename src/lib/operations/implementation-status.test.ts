@@ -97,3 +97,11 @@ test('implementation status records admin tag management closed loop', () => {
   assert.match(status, /public\/internal 标签创建、搜索、编辑、删除影响预览和确认删除/);
   assert.doesNotMatch(status, /标签.*只有.*数量/);
 });
+
+test('implementation status records unified media access policy', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  assert.match(status, /Unified media access policy/i);
+  assert.match(status, /canAccessMedia/);
+  assert.match(status, /admin-source-proxy/);
+});
