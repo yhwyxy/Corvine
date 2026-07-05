@@ -1,6 +1,7 @@
 # Deployment
 
 本文记录 Corvine 当前部署约束和 Phase 6 后的备份恢复注意事项。
+集中运维步骤见 [Production Operations Runbook](./operations.md)。
 
 ## Runtime
 

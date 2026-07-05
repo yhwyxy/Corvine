@@ -1,6 +1,7 @@
 # Backup and Restore
 
 本文记录 Corvine 已实现的导出、导入 dry-run、本地恢复演练、媒体对象恢复和版本恢复边界。这里描述的是当前真实能力，不包含生产库直接恢复或完整版本管理 UI。
+生产恢复演练清单见 [Production Operations Runbook](./operations.md)。
 
 ## Export Shapes
 
