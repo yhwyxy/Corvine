@@ -250,6 +250,28 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON audit_logs(action, created_at)`,
       `CREATE INDEX IF NOT EXISTS audit_logs_entity_idx
         ON audit_logs(entity_type, entity_id)`,
+      `CREATE TABLE IF NOT EXISTS ai_usage_logs (
+        id TEXT PRIMARY KEY,
+        operation TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        actor_id TEXT,
+        actor_email TEXT,
+        entity_type TEXT,
+        entity_id TEXT,
+        audit_log_id TEXT REFERENCES audit_logs(id),
+        metadata_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_created_idx
+        ON ai_usage_logs(created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_operation_created_idx
+        ON ai_usage_logs(operation, created_at)`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_entity_idx
+        ON ai_usage_logs(entity_type, entity_id)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

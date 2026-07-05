@@ -189,6 +189,23 @@ export const auditLogs = sqliteTable('audit_logs', {
   createdAt: text('created_at').notNull(),
 });
 
+export const aiUsageLogs = sqliteTable('ai_usage_logs', {
+  id: text('id').primaryKey(),
+  operation: text('operation').notNull(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  totalTokens: integer('total_tokens').notNull().default(0),
+  actorId: text('actor_id'),
+  actorEmail: text('actor_email'),
+  entityType: text('entity_type'),
+  entityId: text('entity_id'),
+  auditLogId: text('audit_log_id').references(() => auditLogs.id),
+  metadataJson: text('metadata_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
