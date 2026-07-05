@@ -1,6 +1,6 @@
 # Backup and Restore
 
-本文记录 Corvine Phase 6 已实现的导出、导入 dry-run、本地恢复演练和版本恢复边界。这里描述的是当前真实能力，不包含媒体对象复制、生产库恢复或完整版本管理 UI。
+本文记录 Corvine 已实现的导出、导入 dry-run、本地恢复演练、媒体对象恢复和版本恢复边界。这里描述的是当前真实能力，不包含生产库直接恢复或完整版本管理 UI。
 
 ## Export Shapes
 
@@ -86,6 +86,20 @@ dry-run 会检查：
 - manifest 缺少必要字段：dry-run 失败。
 - Markdown 媒体引用重写计划按稳定顺序输出。
 
+## Media Object Apply
+
+媒体对象恢复以 `media/manifest.json` 为事实源，并从本地 `attachments/` 目录复制对象到当前 media storage。
+支持本地文件存储和 S3/R2 compatible storage；目标 storage 由 `CORVINE_MEDIA_STORAGE` 及相关变量决定。
+
+apply 行为：
+
+- apply 前会重新运行 media dry-run；存在 conflict 时拒绝写入。
+- source attachment 会校验 `sha256` 和 `byteSize`。
+- variant attachment 会校验 `byteSize`。
+- 同 key 同 hash 的 source 会复用现有 metadata/object key，但仍会把附件内容写入 storage，以补齐缺失对象。
+- 同 key 不同 hash 禁止覆盖；dry-run 会给出规划的新 key，人工处理冲突后再 apply。
+- 缺失 attachment 会报错，且不会写入 media metadata。
+
 ## Local Restore Rehearsal
 
 恢复脚本默认 dry-run：
@@ -94,10 +108,27 @@ dry-run 会检查：
 npm run restore:backup -- backup.json
 ```
 
+带媒体 manifest 的 dry-run：
+
+```bash
+npm run restore:backup -- backup.json --media-manifest media/manifest.json
+```
+
 显式 apply 只允许写入本地 file database：
 
 ```bash
 TURSO_DATABASE_URL=file:./data/content.sqlite npm run restore:backup -- backup.json --apply --yes
+```
+
+显式恢复媒体对象：
+
+```bash
+TURSO_DATABASE_URL=file:./data/content.sqlite \
+CORVINE_MEDIA_ROOT=./data/media \
+npm run restore:backup -- backup.json \
+  --media-manifest media/manifest.json \
+  --attachments-root ./attachments \
+  --apply --yes
 ```
 
 保护规则：
@@ -107,7 +138,7 @@ TURSO_DATABASE_URL=file:./data/content.sqlite npm run restore:backup -- backup.j
 - apply 只允许 `TURSO_DATABASE_URL` 为 `file:` 的本地数据库。
 - dry-run plan 存在 conflict 时禁止 apply。
 - 内容、revision 和媒体 metadata 在一次 batch write 中写入；失败时不应留下部分恢复结果。
-- 当前不复制媒体对象二进制，也不从远端 bucket 下载附件。
+- 媒体对象 apply 只从本地 attachments 复制到当前 media storage，不从远端 bucket 下载附件。
 
 ## Revision Restore
 

@@ -1,7 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { InStatement, InValue } from '@libsql/core/api';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import { createSha256Digest } from '../media/object-key.ts';
+import type { MediaStorage } from '../media/storage.ts';
 import type { MediaManifest, SiteJsonBackup } from './export-service.ts';
 
 export type ContentImportPlanAction = 'create' | 'update' | 'skip' | 'conflict';
@@ -64,6 +68,12 @@ export interface BackupRestoreApplyOptions {
   databaseUrl: string;
 }
 
+export interface MediaManifestRestoreApplyOptions extends BackupRestoreApplyOptions {
+  attachmentsRoot: string;
+  mediaStorage: MediaStorage;
+  now?: () => Date;
+}
+
 export interface BackupRestoreApplyResult {
   counts: {
     createdContent: number;
@@ -71,6 +81,14 @@ export interface BackupRestoreApplyResult {
     createdMediaAssets: number;
     createdMediaVariants: number;
     skippedContent: number;
+  };
+}
+
+export interface MediaManifestRestoreApplyResult {
+  counts: {
+    createdMediaAssets: number;
+    createdMediaVariants: number;
+    reusedMediaAssets: number;
   };
 }
 
@@ -160,6 +178,80 @@ export function createContentImportService(database: ContentDatabase) {
           createdMediaAssets: backup.tables.mediaAssets.length,
           createdMediaVariants: backup.tables.mediaVariants.length,
           skippedContent: plan.counts.skip,
+        },
+      };
+    },
+
+    async applyMediaManifestRestore(
+      manifest: MediaManifest,
+      options: MediaManifestRestoreApplyOptions,
+    ): Promise<MediaManifestRestoreApplyResult> {
+      assertLocalRestoreApplyAllowed(options);
+
+      const plan = await this.planMediaManifestImport(manifest);
+      if (plan.counts.conflict > 0) {
+        throw new Error('Cannot apply media restore with conflicts');
+      }
+
+      const plannedAssetsById = new Map(plan.assets.map((asset) => [asset.assetId, asset]));
+      const assetsToApply = [...manifest.assets]
+        .sort((left, right) => mediaAssetSortKey(left).localeCompare(mediaAssetSortKey(right)))
+        .filter((asset) => {
+          const planned = plannedAssetsById.get(asset.id);
+          return planned?.action === 'create' || planned?.action === 'reuse';
+        });
+      const payloads = await Promise.all(
+        assetsToApply.map((asset) => readMediaRestorePayload(asset, options.attachmentsRoot)),
+      );
+      const timestamp = (options.now ?? (() => new Date()))().toISOString();
+      const statements: InStatement[] = [];
+
+      for (const payload of payloads) {
+        const planned = plannedAssetsById.get(payload.asset.id);
+        if (planned?.action === 'create') {
+          statements.push(
+            createMediaAssetInsertStatement(mediaAssetRowFromManifest(payload.asset, timestamp)),
+            ...payload.asset.variants.map((variant) =>
+              createMediaVariantInsertStatement(
+                mediaVariantRowFromManifest(payload.asset, variant, timestamp),
+              )
+            ),
+          );
+        }
+      }
+
+      for (const payload of payloads) {
+        await options.mediaStorage.putObject({
+          key: payload.asset.sourceObjectKey,
+          body: payload.sourceBody,
+          contentType: payload.asset.contentType,
+        });
+
+        for (const variant of payload.variants) {
+          await options.mediaStorage.putObject({
+            key: variant.variant.objectKey,
+            body: variant.body,
+            contentType: variant.variant.contentType,
+          });
+        }
+      }
+
+      if (statements.length > 0) {
+        await database.client.batch(statements, 'write');
+      }
+
+      return {
+        counts: {
+          createdMediaAssets: plan.counts.create,
+          createdMediaVariants: payloads.reduce(
+            (count, payload) => (
+              plannedAssetsById.get(payload.asset.id)?.action === 'create'
+                ? count + payload.asset.variants.length
+                : count
+            ),
+            0,
+          ),
+          reusedMediaAssets: plan.counts.reuse,
         },
       };
     },
@@ -382,6 +474,113 @@ function validateMediaManifest(manifest: MediaManifest): void {
       }
     }
   }
+}
+
+interface MediaRestorePayload {
+  asset: MediaManifestAsset;
+  sourceBody: Uint8Array;
+  variants: Array<{
+    variant: MediaManifestVariant;
+    body: Uint8Array;
+  }>;
+}
+
+async function readMediaRestorePayload(
+  asset: MediaManifestAsset,
+  attachmentsRoot: string,
+): Promise<MediaRestorePayload> {
+  const sourceBody = await readMediaAttachment(attachmentsRoot, asset.attachmentPath);
+  const sourceSha256 = await createSha256Digest(sourceBody);
+
+  if (sourceSha256 !== asset.sha256 || sourceBody.byteLength !== asset.byteSize) {
+    throw new Error(`Media attachment checksum mismatch: ${asset.attachmentPath}`);
+  }
+
+  const variants = await Promise.all(
+    asset.variants.map(async (variant) => {
+      const body = await readMediaAttachment(attachmentsRoot, variant.attachmentPath);
+
+      if (body.byteLength !== variant.byteSize) {
+        throw new Error(`Media variant attachment size mismatch: ${variant.attachmentPath}`);
+      }
+
+      return { variant, body };
+    }),
+  );
+
+  return { asset, sourceBody, variants };
+}
+
+async function readMediaAttachment(root: string, attachmentPath: string): Promise<Uint8Array> {
+  const path = resolveAttachmentPath(root, attachmentPath);
+
+  try {
+    return new Uint8Array(await readFile(path));
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new Error(`Missing media attachment: ${attachmentPath}`);
+    }
+
+    throw error;
+  }
+}
+
+function resolveAttachmentPath(root: string, attachmentPath: string): string {
+  if (
+    attachmentPath.startsWith('/') ||
+    attachmentPath.includes('\\') ||
+    attachmentPath.split('/').some((segment) => segment === '..' || segment === '')
+  ) {
+    throw new Error(`Invalid media attachment path: ${attachmentPath}`);
+  }
+
+  const absoluteRoot = resolve(root);
+  const path = resolve(absoluteRoot, attachmentPath);
+  const rootPrefix = absoluteRoot.endsWith(sep) ? absoluteRoot : `${absoluteRoot}${sep}`;
+
+  if (!path.startsWith(rootPrefix)) {
+    throw new Error(`Invalid media attachment path: ${attachmentPath}`);
+  }
+
+  return path;
+}
+
+function mediaAssetRowFromManifest(
+  asset: MediaManifestAsset,
+  timestamp: string,
+): typeof schema.mediaAssets.$inferSelect {
+  return {
+    id: asset.id,
+    sourceObjectKey: asset.sourceObjectKey,
+    filename: asset.filename,
+    contentType: asset.contentType,
+    byteSize: asset.byteSize,
+    sha256: asset.sha256,
+    width: null,
+    height: null,
+    altText: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+function mediaVariantRowFromManifest(
+  asset: MediaManifestAsset,
+  variant: MediaManifestVariant,
+  timestamp: string,
+): typeof schema.mediaVariants.$inferSelect {
+  return {
+    id: variant.id,
+    assetId: asset.id,
+    variantKey: variant.variantKey,
+    objectKey: variant.objectKey,
+    contentType: variant.contentType,
+    byteSize: variant.byteSize,
+    width: variant.width ?? null,
+    height: variant.height ?? null,
+    isPublic: true,
+    createdAt: timestamp,
+  };
 }
 
 function mediaAssetMatches(local: MediaAssetRow, manifestAsset: MediaManifestAsset): boolean {
