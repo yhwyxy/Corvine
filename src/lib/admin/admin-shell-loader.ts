@@ -25,6 +25,9 @@ import {
 } from '../settings/site-settings.ts';
 import type { AdminSettingsPanelProps } from '../../components/admin/AdminSettingsPanel.tsx';
 import { createAdminShellModel, type AdminShellModel } from './admin-shell.ts';
+import type { RumOperationsModel } from '../performance/rum-operations.ts';
+import { createRumOperationsModel } from '../performance/rum-operations.ts';
+import { createRumService } from '../performance/rum-service.ts';
 
 export type AdminShellPayload =
   | { kind: 'content-list'; props: AdminContentWorkbenchProps }
@@ -44,6 +47,7 @@ export type AdminShellPayload =
   | { kind: 'media'; props: AdminMediaLibraryProps }
   | { kind: 'tags'; props: AdminTagsPanelProps }
   | { kind: 'operations'; props: AdminOperationsPanelProps; activeKey: AdminOperationKey }
+  | { kind: 'rum'; model: RumOperationsModel }
   | { kind: 'settings'; props: AdminSettingsPanelProps }
   | { kind: 'not-found'; title: string; message: string };
 
@@ -90,6 +94,7 @@ export interface AdminShellLoaderDependencies {
   listMediaRows(): Promise<AdminMediaRow[]>;
   listTags(): Promise<ListedTag[]>;
   getSiteSettings(): Promise<SiteSettings>;
+  getRumOperationsModel(): Promise<RumOperationsModel>;
 }
 
 export async function loadAdminShellPageData(
@@ -240,6 +245,13 @@ export async function loadAdminShellPageData(
     };
   }
 
+  if (route.dataKind === 'rum') {
+    return {
+      model,
+      payload: { kind: 'rum', model: await dependencies.getRumOperationsModel() },
+    };
+  }
+
   return createNotFoundPageData(model, `${route.pathname} 不属于后台 SPA shell 已知路由。`);
 }
 
@@ -295,6 +307,10 @@ function createRuntimeDependencies(): AdminShellLoaderDependencies {
     async getSiteSettings() {
       const database = await getContentDatabase();
       return createSiteSettingsService(database).getSettings();
+    },
+    async getRumOperationsModel() {
+      const aggregate = await createRumService(await getContentDatabase()).aggregateMetrics();
+      return createRumOperationsModel({ aggregate });
     },
   };
 }

@@ -9,6 +9,7 @@ export type AdminShellRouteKey =
   | 'media'
   | 'jobs'
   | 'audit'
+  | 'performance'
   | 'settings'
   | 'tags'
   | 'not-found';
@@ -22,6 +23,7 @@ export type AdminShellDataKind =
   | 'media'
   | 'tags'
   | 'operations'
+  | 'rum'
   | 'settings'
   | 'not-found';
 
@@ -63,6 +65,7 @@ export const adminShellNavItems: AdminShellNavItem[] = [
   { key: 'media', label: '媒体', href: '/admin/media/', group: 'library', dataKind: 'media' },
   { key: 'jobs', label: '任务', href: '/admin/jobs/', group: 'operations', dataKind: 'operations' },
   { key: 'audit', label: '审计', href: '/admin/audit/', group: 'operations', dataKind: 'operations' },
+  { key: 'performance', label: '性能', href: '/admin/performance/', group: 'operations', dataKind: 'rum' },
   { key: 'settings', label: '设置', href: '/admin/settings/', group: 'operations', dataKind: 'settings' },
   { key: 'tags', label: '标签', href: '/admin/tags/', group: 'operations', dataKind: 'tags' },
 ];
@@ -162,6 +165,16 @@ export function matchAdminShellRoute(pathname: string): AdminShellRouteMatch {
       pathname: normalized,
       canonicalPath: '/admin/settings/',
       title: '站点设置',
+    });
+  }
+
+  if (section === 'performance' && segments.length === 2) {
+    return createMatch({
+      key: 'performance',
+      dataKind: 'rum',
+      pathname: normalized,
+      canonicalPath: '/admin/performance/',
+      title: '性能观测',
     });
   }
 
