@@ -223,6 +223,44 @@ test('admin content API rejects cross-site write requests before creating drafts
   );
 });
 
+test('admin content API creates autosave revisions from editor patches', async () => {
+  const fixture = await createAdminContentFixture();
+  const route = await import('../../pages/api/admin/content/[id].ts');
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug: 'api-autosave',
+    title: 'API Autosave',
+    excerpt: 'Autosave excerpt.',
+    readingMinutes: 2,
+    tags: ['Draft'],
+    body: [{ type: 'paragraph', text: 'Before autosave.' }],
+  });
+
+  const response = await route.PATCH({
+    cookies: cookiesWithSession(fixture.token),
+    params: { id: draft.id },
+    request: new Request(`http://localhost/api/admin/content/${draft.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        reason: 'autosave',
+        title: 'API Autosaved',
+        body: [{ type: 'paragraph', text: 'Autosaved through API.' }],
+      }),
+    }),
+  } as never);
+  const body = await response.json();
+  const revisions = await fixture.contentService.listRevisions(draft.id);
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(body.content.title, 'API Autosaved');
+  assert.equal(revisions[0]?.reason, 'autosave');
+  assert.deepEqual(revisions[0]?.body, [{ type: 'paragraph', text: 'Autosaved through API.' }]);
+});
+
 test('admin content publish API records a cache invalidation event', async () => {
   const fixture = await createAdminContentFixture();
   const route = await import('../../pages/api/admin/content/[id]/publish.ts');

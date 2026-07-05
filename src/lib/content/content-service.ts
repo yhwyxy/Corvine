@@ -18,6 +18,7 @@ export interface ContentServiceOptions {
   cacheInvalidationEvents?: ReturnType<typeof createCacheInvalidationEventService>;
   contentUpdateGuards?: ReturnType<typeof createContentUpdateGuardService>;
   mediaStorage?: MediaStorage;
+  autosaveRevisionLimit?: number;
 }
 
 export interface CreateDraftInput {
@@ -61,7 +62,7 @@ export interface ContentRevision {
   body: ContentBlock[];
   readingMinutes: number;
   tags: string[];
-  reason: 'publish' | 'manual_save' | 'ai_rewrite' | 'restore';
+  reason: 'publish' | 'manual_save' | 'ai_rewrite' | 'restore' | 'autosave';
   createdAt: string;
 }
 
@@ -82,6 +83,7 @@ export function createContentService(
   const contentUpdateGuards =
     options.contentUpdateGuards ?? createContentUpdateGuardService(database, { now });
   const mediaStorage = options.mediaStorage;
+  const autosaveRevisionLimit = options.autosaveRevisionLimit ?? 5;
 
   return {
     async listAdminContent(): Promise<ContentItem[]> {
@@ -144,6 +146,50 @@ export function createContentService(
         .where(eq(schema.contentItems.id, id));
 
       return contentItemFromRow({ ...existing, ...update });
+    },
+
+    async autosaveDraft(id: string, input: UpdateDraftInput): Promise<ContentItem> {
+      const existing = await getRequiredContent(database, id);
+      const timestamp = now().toISOString();
+      const update = {
+        slug: existing.status === 'published' ? existing.slug : input.slug ?? existing.slug,
+        title: input.title ?? existing.title,
+        subtitle: input.subtitle ?? existing.subtitle,
+        updatedAt: timestamp,
+        excerpt: input.excerpt ?? existing.excerpt,
+        readingMinutes: input.readingMinutes ?? existing.readingMinutes,
+        tagsJson: JSON.stringify(input.tags ?? JSON.parse(existing.tagsJson)),
+        bodyJson: JSON.stringify(input.body ?? JSON.parse(existing.bodyJson)),
+        category: input.category ?? existing.category,
+        series: input.series ?? existing.series,
+        location: input.location ?? existing.location,
+      };
+
+      await database.db
+        .update(schema.contentItems)
+        .set(update)
+        .where(eq(schema.contentItems.id, id));
+
+      const updated = { ...existing, ...update };
+      const revisionNo = await nextRevisionNo(database, id);
+      const body = JSON.parse(updated.bodyJson) as ContentBlock[];
+      await database.db.insert(schema.contentRevisions).values({
+        id: createId(`revision-${id}-${revisionNo}`),
+        contentId: id,
+        revisionNo,
+        slug: updated.slug,
+        title: updated.title,
+        contentMd: serializeContentBlocksToMarkdown(body),
+        bodyJson: updated.bodyJson,
+        excerpt: updated.excerpt,
+        readingMinutes: updated.readingMinutes,
+        tagsJson: updated.tagsJson,
+        reason: 'autosave',
+        createdAt: timestamp,
+      });
+      await pruneAutosaveRevisions(database, id, autosaveRevisionLimit);
+
+      return contentItemFromRow(updated);
     },
 
     async archiveContent(id: string): Promise<ContentItem> {
@@ -449,6 +495,26 @@ async function nextRevisionNo(database: ContentDatabase, contentId: string): Pro
     .limit(1);
 
   return (latest[0]?.revisionNo ?? 0) + 1;
+}
+
+async function pruneAutosaveRevisions(
+  database: ContentDatabase,
+  contentId: string,
+  limit: number,
+): Promise<void> {
+  const autosaves = (await database.db
+    .select()
+    .from(schema.contentRevisions)
+    .where(eq(schema.contentRevisions.contentId, contentId)))
+    .filter((revision) => revision.reason === 'autosave')
+    .sort((left, right) => right.revisionNo - left.revisionNo);
+  const staleAutosaves = autosaves.slice(Math.max(0, limit));
+
+  for (const revision of staleAutosaves) {
+    await database.db
+      .delete(schema.contentRevisions)
+      .where(eq(schema.contentRevisions.id, revision.id));
+  }
 }
 
 function contentItemFromRow(row: typeof schema.contentItems.$inferInsert): ContentItem {

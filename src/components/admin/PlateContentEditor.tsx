@@ -7,6 +7,8 @@ import {
   plateValueToContentBlocks,
 } from '../../lib/content/plate-editor-state.ts';
 import { createAdminEditorDraftPayload } from '../../lib/content/admin-editor.ts';
+import { createRevisionHistoryItems } from '../../lib/content/admin-revisions.ts';
+import type { ContentRevision, RevisionHistoryItem } from '../../lib/content/admin-revisions.ts';
 import type { ContentBlock } from '../../lib/content/types.ts';
 import type { AiSuggestionTarget } from '../../lib/ai/admin-ai-panel.ts';
 import ContentAiPanel from './ContentAiPanel.tsx';
@@ -23,6 +25,7 @@ interface PlateContentEditorProps {
   initialSeries?: string;
   initialLocation?: string;
   initialBlocks: ContentBlock[];
+  initialRevisions: ContentRevision[];
 }
 
 export default function PlateContentEditor({
@@ -37,6 +40,7 @@ export default function PlateContentEditor({
   initialSeries = '',
   initialLocation = '',
   initialBlocks,
+  initialRevisions,
 }: PlateContentEditorProps) {
   const initialValue = React.useMemo(
     () => contentBlocksToPlateValue(initialBlocks),
@@ -58,10 +62,19 @@ export default function PlateContentEditor({
   const [status, setStatus] = React.useState<
     'idle' | 'saving' | 'saved' | 'publishing' | 'published' | 'error'
   >('idle');
+  const [autosaveStatus, setAutosaveStatus] = React.useState<
+    'idle' | 'autosaving' | 'autosaved' | 'error'
+  >('idle');
   const [imageStatus, setImageStatus] = React.useState<
     'idle' | 'uploading' | 'inserted' | 'error'
   >('idle');
   const [error, setError] = React.useState('');
+  const [restoringRevisionId, setRestoringRevisionId] = React.useState('');
+  const didHydrate = React.useRef(false);
+  const revisionItems = React.useMemo(
+    () => createRevisionHistoryItems(contentId, initialRevisions),
+    [contentId, initialRevisions],
+  );
 
   const isSaving = status === 'saving' || status === 'publishing';
   const contentBlocks = React.useMemo(() => plateValueToContentBlocks(value), [value]);
@@ -79,7 +92,7 @@ export default function PlateContentEditor({
     [contentBlocks, excerpt, subtitle, tagsText, title],
   );
 
-  function createPayload() {
+  const createPayload = React.useCallback(() => {
     return createAdminEditorDraftPayload({
       slug,
       title,
@@ -92,7 +105,57 @@ export default function PlateContentEditor({
       location,
       body: contentBlocks,
     });
-  }
+  }, [
+    category,
+    contentBlocks,
+    excerpt,
+    location,
+    readingMinutes,
+    series,
+    slug,
+    subtitle,
+    tagsText,
+    title,
+  ]);
+
+  React.useEffect(() => {
+    if (!didHydrate.current) {
+      didHydrate.current = true;
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      const payload = createPayload();
+      setAutosaveStatus('autosaving');
+
+      void fetch(`/api/admin/content/${encodeURIComponent(contentId)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ...payload,
+          reason: 'autosave',
+        }),
+      }).then(async (response) => {
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({ error: 'Autosave failed' }));
+          setError(typeof body.error === 'string' ? body.error : 'Autosave failed');
+          setAutosaveStatus('error');
+          return;
+        }
+
+        setAutosaveStatus('autosaved');
+      }).catch(() => {
+        setError('Autosave failed');
+        setAutosaveStatus('error');
+      });
+    }, 2000);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [contentId, createPayload]);
 
   function applyAiSuggestion(target: AiSuggestionTarget, suggestion: string) {
     if (target === 'title') {
@@ -205,6 +268,25 @@ export default function PlateContentEditor({
     );
     setImageStatus('inserted');
     setStatus('idle');
+  }
+
+  async function restoreRevision(item: RevisionHistoryItem) {
+    setRestoringRevisionId(item.id);
+    setError('');
+
+    const response = await fetch(item.restorePath, {
+      method: 'POST',
+    });
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: 'Revision could not be restored' }));
+      setError(typeof body.error === 'string' ? body.error : 'Revision could not be restored');
+      setStatus('error');
+      setRestoringRevisionId('');
+      return;
+    }
+
+    window.location.reload();
   }
 
   return (
@@ -337,6 +419,35 @@ export default function PlateContentEditor({
         onApplySuggestion={applyAiSuggestion}
       />
 
+      <section className="admin-editor__revision-history" aria-labelledby="revision-history-title">
+        <div className="admin-editor__revision-header">
+          <h2 id="revision-history-title">版本历史</h2>
+          <span>{revisionItems.length} 条</span>
+        </div>
+        <ol className="admin-editor__revision-list">
+          {revisionItems.map((item) => (
+            <li className="admin-editor__revision-item" key={item.id}>
+              <div>
+                <strong>{item.title}</strong>
+                <span>
+                  #{item.revisionNo} · {item.reasonLabel} · {new Date(item.createdAt).toLocaleString()}
+                </span>
+              </div>
+              <button
+                className="admin-editor__revision-restore"
+                type="button"
+                disabled={!item.canRestore || restoringRevisionId === item.id}
+                onClick={() => {
+                  void restoreRevision(item);
+                }}
+              >
+                {restoringRevisionId === item.id ? '恢复中' : '恢复'}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <div className="admin-editor__field">
         <div className="admin-editor__label-row">
           <span className="admin-editor__label">正文</span>
@@ -405,6 +516,9 @@ export default function PlateContentEditor({
           {status === 'saved' && '已保存'}
           {status === 'published' && '已发布'}
           {status === 'error' && error}
+          {status !== 'error' && autosaveStatus === 'autosaving' && '自动保存中'}
+          {status !== 'error' && autosaveStatus === 'autosaved' && '已自动保存'}
+          {status !== 'error' && autosaveStatus === 'error' && error}
         </span>
       </div>
     </form>
