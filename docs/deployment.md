@@ -238,16 +238,19 @@ Lighthouse 本地验收建议：
 ```bash
 npm run build
 npm run preview
+npm run lighthouse:local -- --url http://localhost:4321/
 ```
 
-在 preview URL 上运行 Lighthouse，重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一
-构建产物，并在 Lighthouse 阈值失败时阻断部署。
+`lighthouse:local` 不引入 Lighthouse 依赖；如果本地未安装，会打印可直接执行的 `npx lighthouse`
+命令。重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一构建产物，并在 Lighthouse
+阈值失败时阻断部署。
 
 轻量 RUM endpoint 默认关闭：
 
 - `CORVINE_RUM_ENABLED=true`
 
-开启后，公开页面可向 `POST /api/rum` 发送匿名指标。当前 endpoint 只校验并接受 payload，不写入库：
+开启后，公开页面可向 `POST /api/rum` 发送匿名指标。endpoint 只持久化 `rum_metrics` 中的匿名字段，
+不会保存 IP、user agent、session、actor、referrer 或 cookie：
 
 ```json
 {

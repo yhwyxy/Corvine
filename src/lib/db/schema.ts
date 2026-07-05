@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const contentItems = sqliteTable('content_items', {
   id: text('id').primaryKey(),
@@ -222,6 +222,16 @@ export const aiUsageLogs = sqliteTable('ai_usage_logs', {
   entityId: text('entity_id'),
   auditLogId: text('audit_log_id').references(() => auditLogs.id),
   metadataJson: text('metadata_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const rumMetrics = sqliteTable('rum_metrics', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  value: real('value').notNull(),
+  rating: text('rating'),
+  path: text('path').notNull(),
+  metricId: text('metric_id'),
   createdAt: text('created_at').notNull(),
 });
 

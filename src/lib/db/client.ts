@@ -296,6 +296,21 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON ai_usage_logs(operation, created_at)`,
       `CREATE INDEX IF NOT EXISTS ai_usage_logs_entity_idx
         ON ai_usage_logs(entity_type, entity_id)`,
+      `CREATE TABLE IF NOT EXISTS rum_metrics (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        value REAL NOT NULL,
+        rating TEXT,
+        path TEXT NOT NULL,
+        metric_id TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS rum_metrics_created_idx
+        ON rum_metrics(created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS rum_metrics_path_created_idx
+        ON rum_metrics(path, created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS rum_metrics_name_created_idx
+        ON rum_metrics(name, created_at)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

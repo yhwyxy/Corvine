@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createContentDatabase } from '../db/client.ts';
+import { createRumService } from './rum-service.ts';
 
 async function postRumMetric(body: unknown) {
   const route = await import('../../pages/api/rum.ts');
@@ -34,9 +39,12 @@ test('RUM endpoint is disabled by default', async () => {
   assert.deepEqual(body, { error: 'RUM collection is disabled' });
 });
 
-test('RUM endpoint accepts anonymous public metrics when enabled', async () => {
+test('RUM endpoint persists anonymous public metrics when enabled', async () => {
   const previous = process.env.CORVINE_RUM_ENABLED;
+  const previousDatabaseUrl = process.env.TURSO_DATABASE_URL;
+  const databaseUrl = await createRumDatabaseUrl();
   process.env.CORVINE_RUM_ENABLED = 'true';
+  process.env.TURSO_DATABASE_URL = databaseUrl;
 
   const response = await postRumMetric({
     name: 'INP',
@@ -46,16 +54,31 @@ test('RUM endpoint accepts anonymous public metrics when enabled', async () => {
     id: 'metric-1',
   });
   const body = await response.json();
+  const summary = await createRumService(createContentDatabase({ url: databaseUrl })).aggregateMetrics({
+    path: '/kb/p/durable-slugs/',
+  });
 
   if (previous === undefined) {
     delete process.env.CORVINE_RUM_ENABLED;
   } else {
     process.env.CORVINE_RUM_ENABLED = previous;
   }
+  if (previousDatabaseUrl === undefined) {
+    delete process.env.TURSO_DATABASE_URL;
+  } else {
+    process.env.TURSO_DATABASE_URL = previousDatabaseUrl;
+  }
 
   assert.equal(response.status, 202);
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.deepEqual(body, { accepted: true });
+  assert.deepEqual(summary, {
+    from: undefined,
+    to: undefined,
+    path: '/kb/p/durable-slugs/',
+    totalCount: 1,
+    metrics: [{ name: 'INP', count: 1, averageValue: 128 }],
+  });
 });
 
 test('RUM endpoint rejects private or identifying metric payloads', async () => {
@@ -79,3 +102,8 @@ test('RUM endpoint rejects private or identifying metric payloads', async () => 
   assert.equal(response.status, 400);
   assert.deepEqual(body, { error: 'Invalid RUM metric' });
 });
+
+async function createRumDatabaseUrl(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'corvine-rum-api-'));
+  return `file:${join(root, 'content.sqlite')}`;
+}

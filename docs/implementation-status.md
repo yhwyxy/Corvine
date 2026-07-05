@@ -8,6 +8,7 @@
 - AI streaming writing：AI provider 新增 `streamText` contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in；非流式 JSON 路径保持兼容，stream 完成后继续记录 usage 与 audit。
 - Portable Markdown rich blocks：`ContentBlock` 覆盖 table、Mermaid、math、internal link 和 custom JSON block；Markdown/export、Plate round-trip 与 public renderer 均使用结构化安全输出，public HTML 跳过 custom payload。
 - Cloudflare compatibility smoke check：新增 `npm run check:cloudflare-compat`，扫描公开/edge-candidate 源码中的 `bcrypt`、`node:sqlite`、公开 pages 直接 `fs` 和非媒体适配层 `sharp` 用法，作为 Cloudflare/edge 相邻部署前的轻量阻断检查。
+- Performance observability storage：`/api/rum` 在 `CORVINE_RUM_ENABLED=true` 时持久化匿名 Web Vitals 指标到 `rum_metrics`，只保存 metric name/value/rating/path/metric id/created_at，并提供按 path/time 聚合的 service；`npm run lighthouse:local` 输出本地 Lighthouse 验收命令。
 
 ## Phase 4 Closeout
 

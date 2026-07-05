@@ -116,9 +116,11 @@ Lighthouse 本地演练：
 ```bash
 npm run build
 npm run preview
+npm run lighthouse:local -- --url http://localhost:4321/
 ```
 
-在 preview URL 上检查公开首页、公开内容详情页和知识库详情页。CI 可复用同一构建产物执行 Lighthouse 阈值。
+`lighthouse:local` 会校验 URL，并在本地未安装 Lighthouse 时打印可直接执行的 `npx lighthouse`
+命令。在 preview URL 上检查公开首页、公开内容详情页和知识库详情页。CI 可复用同一构建产物执行 Lighthouse 阈值。
 
 ## RUM endpoint
 
@@ -126,7 +128,7 @@ RUM endpoint 默认关闭：
 
 - `CORVINE_RUM_ENABLED=true`
 
-开启后，公开页面可 `POST /api/rum` 发送匿名指标。当前实现只校验并接受 payload，不写库。允许 `CLS`、`FCP`、`INP`、`LCP`、`TTFB`，并拒绝 `/admin/`、`/api/admin/`、query/hash 路径以及 email、user、session、token 等识别字段。
+开启后，公开页面可 `POST /api/rum` 发送匿名指标，并写入 `rum_metrics`。当前只保存 `name`、`value`、`rating`、`path`、`metric_id` 和 `created_at`，不保存 IP、user agent、session、actor、referrer 或 cookie。允许 `CLS`、`FCP`、`INP`、`LCP`、`TTFB`，并拒绝 `/admin/`、`/api/admin/`、query/hash 路径以及 email、user、session、token 等识别字段。
 
 ## Recovery rehearsal
 

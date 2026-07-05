@@ -1,6 +1,8 @@
 import type { APIRoute } from 'astro';
+import { getContentDatabase } from '../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../lib/http/cache.ts';
 import { isRumEnabled, parseRumMetric } from '../../lib/performance/rum.ts';
+import { createRumService } from '../../lib/performance/rum-service.ts';
 
 export const POST: APIRoute = async ({ request }) => {
   if (!isRumEnabled()) {
@@ -19,6 +21,8 @@ export const POST: APIRoute = async ({ request }) => {
       headers: privateCacheHeaders(),
     });
   }
+
+  await createRumService(await getContentDatabase()).recordMetric(metric);
 
   return Response.json({ accepted: true }, {
     status: 202,
