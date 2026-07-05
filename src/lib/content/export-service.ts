@@ -256,9 +256,6 @@ export function createContentExportService(
         const revisions = sortedContentRevisions.filter(
           (revision) => revision.contentId === content.id,
         );
-        const publishedRevision = content.publishedRevisionId
-          ? revisions.find((revision) => revision.id === content.publishedRevisionId)
-          : undefined;
         const body = parseContentBlocks(content.bodyJson);
         const markdown = serializeContentBlocksForExport(
           body,

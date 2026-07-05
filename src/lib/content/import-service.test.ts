@@ -210,7 +210,9 @@ test('content import dry run rejects unsupported and invalid backups', async () 
   ];
 
   await assert.rejects(
-    importService.planJsonBackupImport({ ...createBackup(), schemaVersion: 99 }),
+    importService.planJsonBackupImport(
+      { ...createBackup(), schemaVersion: 99 } as unknown as ReturnType<typeof createBackup>,
+    ),
     /Unsupported backup schemaVersion: 99/,
   );
   await assert.rejects(

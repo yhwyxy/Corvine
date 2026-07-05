@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import type { InStatement, InValue } from '@libsql/core/api';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import type { MediaManifest, SiteJsonBackup } from './export-service.ts';
@@ -555,8 +556,8 @@ function createMediaVariantInsertStatement(row: typeof schema.mediaVariants.$inf
 
 function createInsertOrIgnoreStatement(
   tableName: string,
-  columns: Array<[string, unknown]>,
-) {
+  columns: Array<[string, InValue | null | undefined]>,
+): InStatement {
   return {
     sql: `INSERT OR IGNORE INTO ${tableName} (${
       columns.map(([column]) => column).join(', ')
@@ -565,7 +566,7 @@ function createInsertOrIgnoreStatement(
   };
 }
 
-function serializeSqlValue(value: unknown): unknown {
+function serializeSqlValue(value: InValue | null | undefined): InValue {
   if (typeof value === 'boolean') {
     return value ? 1 : 0;
   }

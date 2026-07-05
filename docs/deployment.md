@@ -1,0 +1,106 @@
+# Deployment
+
+本文记录 Corvine 当前部署约束和 Phase 6 后的备份恢复注意事项。
+
+## Runtime
+
+项目使用 Astro Node adapter，要求 Node.js `>=22.12.0`。常用命令：
+
+```bash
+npm test
+npm run check
+npm run build
+```
+
+本地开发服务器按项目约定使用后台模式：
+
+```bash
+npm run astro -- dev --background
+```
+
+## Vercel
+
+Vercel 部署建议：
+
+- Build command：`npm run build`
+- Node.js 版本：`22.12.0` 或更新的 22.x/当前 LTS
+- 部署前在 CI 或本地运行 `npm test` 和 `npm run check`
+- 生产环境不要运行 `npm run restore:backup -- --apply --yes`
+
+## Turso / libSQL
+
+数据库由 `@libsql/client` 连接：
+
+- `TURSO_DATABASE_URL`：生产 Turso URL，或本地 `file:...` 数据库。
+- `TURSO_AUTH_TOKEN`：连接远端 Turso 时使用；本地 `file:` 数据库不需要。
+
+如果未设置 `TURSO_DATABASE_URL`，应用默认使用本地 `file:./.data/corvine.sqlite`。生产部署必须显式设置远端数据库 URL。
+
+## Admin Bootstrap
+
+首次创建管理员需要：
+
+- `CORVINE_ADMIN_EMAIL`
+- `CORVINE_ADMIN_PASSWORD`
+
+`POST /api/admin/bootstrap` 带 same-origin guard 和 rate limit。已有管理员后 bootstrap 会返回冲突，不会重复创建。
+
+## Media Storage
+
+媒体存储通过 `CORVINE_MEDIA_STORAGE` 选择：
+
+- 未设置或非 `s3`：使用本地文件系统。
+- `s3`：使用 S3/R2 compatible storage。
+
+本地文件系统变量：
+
+- `CORVINE_MEDIA_ROOT`：本地媒体根目录，默认 `./.data/media`。
+
+S3/R2 compatible 变量：
+
+- `CORVINE_MEDIA_STORAGE=s3`
+- `CORVINE_S3_ENDPOINT`
+- `CORVINE_S3_BUCKET`
+- `CORVINE_S3_REGION`，默认 `auto`
+- `CORVINE_S3_ACCESS_KEY_ID`
+- `CORVINE_S3_SECRET_ACCESS_KEY`
+
+Bucket 应保持私有。公开页面只应引用发布流程产生的 public variant 或可公开资源。
+
+## Backup Before Deploy
+
+涉及 schema、导入导出或媒体策略变更前，先从后台导出 JSON backup：
+
+```txt
+GET /api/admin/export?format=json
+```
+
+建议同时导出 Markdown package，便于人工审阅内容和媒体引用规划：
+
+```txt
+GET /api/admin/export?format=markdown
+```
+
+导出的 JSON backup 不包含 session、password、secret、token 等运行时敏感数据，也不会包含媒体对象二进制。媒体迁移需要单独处理对象存储复制。
+
+## Restore Rehearsal
+
+恢复演练应在本地 file database 上执行：
+
+```bash
+npm run restore:backup -- backup.json
+TURSO_DATABASE_URL=file:./data/content.sqlite npm run restore:backup -- backup.json --apply --yes
+```
+
+流程建议：
+
+- 先 dry-run，确认 create/update/skip/conflict 计数。
+- conflict 未清零前不要 apply。
+- apply 只写本地 `file:` 数据库，保护生产 Turso。
+- 验证公开页面和后台内容后，再决定是否通过受控迁移流程更新生产。
+
+## Cache And CDN
+
+当前缓存失效模型已经具备 `CacheInvalidator` 接口、cache invalidation events 和 worker 闭环。默认 provider 仍是 noop/foundation 状态，真实 CDN purge provider、provider-specific error 分类和后台诊断 UI 尚未接入。
+
+公开页面构建阶段有性能保护：公共内容入口不得引入 admin、Plate、editor 后台代码；媒体图片应保留尺寸信息，并对可识别变体输出 `srcset`/`sizes`。
