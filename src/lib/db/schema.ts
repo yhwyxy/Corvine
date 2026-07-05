@@ -38,6 +38,19 @@ export const contentRevisions = sqliteTable('content_revisions', {
   createdAt: text('created_at').notNull(),
 });
 
+export const contentAnalysis = sqliteTable('content_analysis', {
+  id: text('id').primaryKey(),
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  kind: text('kind').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  resultJson: text('result_json').notNull(),
+  generatedAt: text('generated_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const contentRedirects = sqliteTable('content_redirects', {
   id: text('id').primaryKey(),
   contentId: text('content_id').references(() => contentItems.id),
@@ -172,6 +185,23 @@ export const auditLogs = sqliteTable('audit_logs', {
   entityId: text('entity_id'),
   ipAddress: text('ip_address'),
   userAgent: text('user_agent'),
+  metadataJson: text('metadata_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const aiUsageLogs = sqliteTable('ai_usage_logs', {
+  id: text('id').primaryKey(),
+  operation: text('operation').notNull(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  totalTokens: integer('total_tokens').notNull().default(0),
+  actorId: text('actor_id'),
+  actorEmail: text('actor_email'),
+  entityType: text('entity_type'),
+  entityId: text('entity_id'),
+  auditLogId: text('audit_log_id').references(() => auditLogs.id),
   metadataJson: text('metadata_json').notNull(),
   createdAt: text('created_at').notNull(),
 });

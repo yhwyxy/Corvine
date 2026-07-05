@@ -8,6 +8,8 @@ import {
 } from '../../lib/content/plate-editor-state.ts';
 import { createAdminEditorDraftPayload } from '../../lib/content/admin-editor.ts';
 import type { ContentBlock } from '../../lib/content/types.ts';
+import type { AiSuggestionTarget } from '../../lib/ai/admin-ai-panel.ts';
+import ContentAiPanel from './ContentAiPanel.tsx';
 
 interface PlateContentEditorProps {
   contentId: string;
@@ -62,6 +64,20 @@ export default function PlateContentEditor({
   const [error, setError] = React.useState('');
 
   const isSaving = status === 'saving' || status === 'publishing';
+  const contentBlocks = React.useMemo(() => plateValueToContentBlocks(value), [value]);
+  const aiSourceText = React.useMemo(
+    () =>
+      [
+        title,
+        subtitle,
+        excerpt,
+        tagsText,
+        contentBlocks.map(contentBlockToPlainText).join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    [contentBlocks, excerpt, subtitle, tagsText, title],
+  );
 
   function createPayload() {
     return createAdminEditorDraftPayload({
@@ -74,8 +90,24 @@ export default function PlateContentEditor({
       category,
       series,
       location,
-      body: plateValueToContentBlocks(value),
+      body: contentBlocks,
     });
+  }
+
+  function applyAiSuggestion(target: AiSuggestionTarget, suggestion: string) {
+    if (target === 'title') {
+      setTitle(suggestion);
+    }
+
+    if (target === 'excerpt') {
+      setExcerpt(suggestion);
+    }
+
+    if (target === 'bodyText') {
+      setValue(contentBlocksToPlateValue([{ type: 'paragraph', text: suggestion }]));
+    }
+
+    setStatus('idle');
   }
 
   async function saveDraft() {
@@ -299,6 +331,12 @@ export default function PlateContentEditor({
         </label>
       </div>
 
+      <ContentAiPanel
+        contentId={contentId}
+        sourceText={aiSourceText}
+        onApplySuggestion={applyAiSuggestion}
+      />
+
       <div className="admin-editor__field">
         <div className="admin-editor__label-row">
           <span className="admin-editor__label">正文</span>
@@ -371,4 +409,19 @@ export default function PlateContentEditor({
       </div>
     </form>
   );
+}
+
+function contentBlockToPlainText(block: ContentBlock): string {
+  switch (block.type) {
+    case 'heading':
+    case 'paragraph':
+    case 'quote':
+    case 'callout':
+    case 'code':
+      return block.text;
+    case 'list':
+      return block.items.join('\n');
+    case 'image':
+      return block.alt ?? block.url;
+  }
 }

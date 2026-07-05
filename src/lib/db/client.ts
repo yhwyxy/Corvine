@@ -79,6 +79,20 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
       )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS content_revisions_content_revision_idx
         ON content_revisions(content_id, revision_no)`,
+      `CREATE TABLE IF NOT EXISTS content_analysis (
+        id TEXT PRIMARY KEY,
+        content_id TEXT NOT NULL REFERENCES content_items(id),
+        kind TEXT NOT NULL CHECK (kind IN ('summary', 'mindmap', 'knowledge_graph')),
+        source_hash TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS content_analysis_content_kind_hash_idx
+        ON content_analysis(content_id, kind, source_hash)`,
+      `CREATE INDEX IF NOT EXISTS content_analysis_content_kind_generated_idx
+        ON content_analysis(content_id, kind, generated_at, id)`,
       `CREATE TABLE IF NOT EXISTS content_redirects (
         id TEXT PRIMARY KEY,
         content_id TEXT REFERENCES content_items(id),
@@ -236,6 +250,28 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON audit_logs(action, created_at)`,
       `CREATE INDEX IF NOT EXISTS audit_logs_entity_idx
         ON audit_logs(entity_type, entity_id)`,
+      `CREATE TABLE IF NOT EXISTS ai_usage_logs (
+        id TEXT PRIMARY KEY,
+        operation TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        actor_id TEXT,
+        actor_email TEXT,
+        entity_type TEXT,
+        entity_id TEXT,
+        audit_log_id TEXT REFERENCES audit_logs(id),
+        metadata_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_created_idx
+        ON ai_usage_logs(created_at, id)`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_operation_created_idx
+        ON ai_usage_logs(operation, created_at)`,
+      `CREATE INDEX IF NOT EXISTS ai_usage_logs_entity_idx
+        ON ai_usage_logs(entity_type, entity_id)`,
       `CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         email TEXT NOT NULL UNIQUE,

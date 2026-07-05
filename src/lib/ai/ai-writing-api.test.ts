@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createAdminAuth } from '../auth/admin-auth.ts';
+import { adminSessionCookieName } from '../auth/cookies.ts';
+import { createAuditLogService } from '../audit/audit-log.ts';
+import {
+  createContentDatabase,
+  migrateContentDatabase,
+  type ContentDatabase,
+} from '../db/client.ts';
+import { createAiUsageService } from './ai-usage.ts';
+
+interface WritingApiFixture {
+  database: ContentDatabase;
+  token: string;
+}
+
+function cookiesWithSession(token?: string) {
+  return {
+    get(name: string) {
+      return token && name === adminSessionCookieName ? { value: token } : undefined;
+    },
+  };
+}
+
+async function createWritingApiFixture(): Promise<WritingApiFixture> {
+  if (writingApiFixture) {
+    return writingApiFixture;
+  }
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'corvine-ai-writing-api-'));
+  const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
+  process.env.TURSO_DATABASE_URL = databaseUrl;
+  delete process.env.TURSO_AUTH_TOKEN;
+  delete process.env.OPENAI_API_KEY;
+
+  const database = createContentDatabase({ url: databaseUrl });
+  await migrateContentDatabase(database);
+  const auth = createAdminAuth(database, {
+    now: () => new Date('2026-07-05T13:00:00.000Z'),
+  });
+  await auth.bootstrapAdmin({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  const login = await auth.login({
+    email: 'admin@corvine.app',
+    password: 'correct horse battery staple',
+  });
+  assert.ok(login);
+
+  writingApiFixture = { database, token: login.token };
+  return writingApiFixture;
+}
+
+let writingApiFixture: WritingApiFixture | undefined;
+
+test('admin AI writing API returns fake suggestions and records usage plus audit', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/ai/write', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'improve',
+        text: 'Keep it crisp.',
+      }),
+    }),
+  } as never);
+  const body = await response.json();
+  const usageLogs = await createAiUsageService(fixture.database).listUsageLogs();
+  const auditLogs = await createAuditLogService(fixture.database).listAuditLogs();
+  const writeAudit = auditLogs.find((log) => log.action === 'admin_ai.write');
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(body, {
+    action: 'improve',
+    text: 'AI suggestion (improve): Keep it crisp.',
+    usage: {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+    },
+  });
+  assert.deepEqual(usageLogs.map((log) => ({
+    operation: log.operation,
+    provider: log.provider,
+    model: log.model,
+    totalTokens: log.totalTokens,
+    metadata: log.metadata,
+  })), [
+    {
+      operation: 'admin_ai.write',
+      provider: 'fake',
+      model: 'fake-ai',
+      totalTokens: 0,
+      metadata: { action: 'improve', textLength: 14 },
+    },
+  ]);
+  assert.equal(writeAudit?.outcome, 'success');
+  assert.equal(writeAudit?.actorEmail, 'admin@corvine.app');
+  assert.deepEqual(writeAudit?.metadata, { action: 'improve', textLength: 14 });
+});
+
+test('admin AI writing API rejects unsupported actions', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/ai/write', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'delete_everything',
+        text: 'Nope.',
+      }),
+    }),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(body, { error: 'Unsupported AI writing action' });
+});
+
+test('admin AI writing API rejects oversized text input', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/ai/write', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'summarize',
+        text: 'x'.repeat(4001),
+      }),
+    }),
+  } as never);
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(body, { error: 'AI writing text exceeds 4000 characters' });
+});
