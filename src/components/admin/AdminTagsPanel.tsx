@@ -18,30 +18,39 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
   const currentSummary = React.useMemo(() => summarizeTags(tags), [tags]);
   const isEditing = Boolean(editingSlug);
 
+  const refreshTags = React.useCallback(async (signal?: AbortSignal): Promise<string | undefined> => {
+    const url = new URL(endpoints.list, window.location.origin);
+    url.searchParams.set('visibility', visibility);
+    if (query.trim()) {
+      url.searchParams.set('q', query.trim());
+    }
+
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+
+    if (!response.ok) {
+      return `标签列表加载失败：${response.status}`;
+    }
+
+    const body = (await response.json()) as { tags: ListedTag[] };
+    setTags(body.tags);
+    return undefined;
+  }, [endpoints.list, query, visibility]);
+
   React.useEffect(() => {
     const controller = new AbortController();
 
     async function loadTags() {
-      const url = new URL(endpoints.list, window.location.origin);
-      url.searchParams.set('visibility', visibility);
-      if (query.trim()) {
-        url.searchParams.set('q', query.trim());
-      }
-
       try {
-        const response = await fetch(url, {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
+        const refreshError = await refreshTags(controller.signal);
+        if (refreshError) {
           setStatus('error');
-          setError(`标签列表加载失败：${response.status}`);
+          setError(refreshError);
           return;
         }
 
-        const body = (await response.json()) as { tags: ListedTag[] };
-        setTags(body.tags);
         setStatus('idle');
       } catch (loadError) {
         if (loadError instanceof DOMException && loadError.name === 'AbortError') {
@@ -61,7 +70,24 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [endpoints.list, query, visibility]);
+  }, [refreshTags]);
+
+  async function refreshAfterMutation() {
+    try {
+      const refreshError = await refreshTags();
+      if (refreshError) {
+        setStatus('error');
+        setError(refreshError);
+        return false;
+      }
+
+      return true;
+    } catch {
+      setStatus('error');
+      setError('标签列表加载失败');
+      return false;
+    }
+  }
 
   async function submitTag(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,8 +109,10 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
       return;
     }
 
-    const savedTag = body.tag;
-    setTags((current) => upsertTagRow(current, savedTag, editingSlug));
+    if (!(await refreshAfterMutation())) {
+      return;
+    }
+
     setDraft({ name: '', visibility: 'public' });
     setEditingSlug('');
     setStatus('idle');
@@ -140,7 +168,10 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
       return;
     }
 
-    setTags((current) => current.filter((tag) => tag.slug !== body.deleted?.slug));
+    if (!(await refreshAfterMutation())) {
+      return;
+    }
+
     setDeletePreview(undefined);
     setStatus('idle');
   }
@@ -194,7 +225,10 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
           <span>{isEditing ? '编辑标签' : '新建标签'}</span>
           <input
             value={draft.name}
-            onChange={(event) => setDraft((current) => ({ ...current, name: event.currentTarget.value }))}
+            onChange={(event) => {
+              const name = event.currentTarget.value;
+              setDraft((current) => ({ ...current, name }));
+            }}
             required
           />
         </label>
@@ -202,10 +236,13 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
           <span>类型</span>
           <select
             value={draft.visibility}
-            onChange={(event) => setDraft((current) => ({
-              ...current,
-              visibility: event.currentTarget.value as TagVisibility,
-            }))}
+            onChange={(event) => {
+              const nextVisibility = event.currentTarget.value as TagVisibility;
+              setDraft((current) => ({
+                ...current,
+                visibility: nextVisibility,
+              }));
+            }}
           >
             <option value="public">public</option>
             <option value="internal">internal</option>
@@ -287,11 +324,6 @@ export default function AdminTagsPanel(props: AdminTagsPanelProps) {
       )}
     </section>
   );
-}
-
-function upsertTagRow(rows: ListedTag[], tag: ListedTag, previousSlug: string): ListedTag[] {
-  const withoutOld = rows.filter((row) => row.slug !== tag.slug && row.slug !== previousSlug);
-  return [...withoutOld, tag].sort((left, right) => left.slug.localeCompare(right.slug));
 }
 
 function summarizeTags(tags: ListedTag[]) {
