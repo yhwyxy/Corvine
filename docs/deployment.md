@@ -121,6 +121,27 @@ TURSO_DATABASE_URL=file:./data/content.sqlite npm run restore:backup -- backup.j
 
 ## Cache And CDN
 
-当前缓存失效模型已经具备 `CacheInvalidator` 接口、cache invalidation events 和 worker 闭环。默认 provider 仍是 noop/foundation 状态，真实 CDN purge provider、provider-specific error 分类和后台诊断 UI 尚未接入。
+缓存失效模型具备 `CacheInvalidator` 接口、cache invalidation events 和 worker 闭环。未配置 CDN
+provider 时使用 noop fallback，保持本地和测试环境不依赖外部服务。
+
+通用 HTTP purge provider：
+
+- `CORVINE_CDN_PURGE_PROVIDER=http`
+- `CORVINE_CDN_PURGE_URL`：接收 purge 请求的 HTTPS endpoint。
+- `CORVINE_CDN_PURGE_TOKEN`：可选 bearer token。
+- `CORVINE_CDN_PURGE_TIMEOUT_MS`：可选超时，默认 `5000`。
+
+provider 会分别发送 path 和 tag purge 请求：
+
+```json
+{ "paths": ["/notes/example/"] }
+```
+
+```json
+{ "tags": ["content:content-id", "rss"] }
+```
+
+非 2xx、网络失败和超时会分类为 `cdn_purge_http_status`、`cdn_purge_network` 或
+`cdn_purge_timeout`，并写入 cache event error 与 job `last_error`，由 job retry/backoff 继续处理。
 
 公开页面构建阶段有性能保护：公共内容入口不得引入 admin、Plate、editor 后台代码；媒体图片应保留尺寸信息，并对可识别变体输出 `srcset`/`sizes`。
