@@ -120,6 +120,38 @@ GET /api/admin/jobs
 除 jobs 列表外，响应包含 `summary`，用于查看 `pending`、`leased`、`running`、`failed`、
 `retryable` 和最早 lease 过期时间。该接口同样要求管理员 session，并使用 private/no-store。
 
+## AI Operations
+
+后台 AI 写作接口支持 OpenAI-compatible provider：
+
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+- `OPENAI_BASE_URL`，可选，默认 `https://api.openai.com/v1`
+
+生产环境不会使用 fake provider fallback。如果 `NODE_ENV=production` 且未同时配置 API key
+和 model，`POST /api/admin/ai/write` 会返回 `503`，避免生产请求静默落到测试 provider。
+本地和测试环境在未配置 provider 时仍保留 fake fallback，便于离线开发。
+
+可选的每日 token budget：
+
+- `CORVINE_AI_DAILY_TOKEN_BUDGET`
+
+当当天 UTC token 总量达到或超过该数值时，新的后台 AI 写作请求会返回 `429`。用量统计可通过
+管理员接口按时间范围聚合：
+
+```txt
+GET /api/admin/ai/usage?from=2026-07-05T00:00:00.000Z&to=2026-07-06T00:00:00.000Z
+```
+
+Provider 状态只读接口：
+
+```txt
+GET /api/admin/ai/status
+```
+
+该接口要求管理员 session，响应使用 private/no-store，只返回 provider 是否已配置、model、
+是否存在 API key 以及当前环境是否允许 fake fallback；不会回显 secret。
+
 ## Backup Before Deploy
 
 涉及 schema、导入导出或媒体策略变更前，先从后台导出 JSON backup：

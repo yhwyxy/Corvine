@@ -42,21 +42,40 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return validation;
   }
 
-  const { provider, providerName } = createWritingProvider(validation);
+  const database = await getContentDatabase();
+  const auditLogs = createAuditLogService(database);
+  const usageService = createAiUsageService(database, { auditLogs });
+  const quotaExceeded = await checkDailyTokenBudget(usageService);
+
+  if (quotaExceeded) {
+    return Response.json({
+      error: 'AI daily token budget exhausted',
+      budget: quotaExceeded,
+    }, {
+      status: 429,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  const providerConfig = createWritingProvider(validation);
+
+  if (providerConfig instanceof Response) {
+    return providerConfig;
+  }
+
+  const { provider, providerName } = providerConfig;
   const generated = await provider.generateText({
     system: 'You are a concise editorial assistant for an admin writing workflow.',
     prompt: createWritingPrompt(validation),
     temperature: 0.3,
     maxOutputTokens: 700,
   });
-  const database = await getContentDatabase();
-  const auditLogs = createAuditLogService(database);
   const metadata = {
     action: validation.action,
     textLength: validation.text.length,
   };
 
-  await createAiUsageService(database, { auditLogs }).recordUsage({
+  await usageService.recordUsage({
     operation: 'admin_ai.write',
     provider: providerName,
     model: generated.model,
@@ -122,7 +141,39 @@ function isWritingAction(value: unknown): value is string {
   return typeof value === 'string' && writingActions.has(value);
 }
 
-function createWritingProvider(input: { action: string; text: string }): WritingProviderConfig {
+async function checkDailyTokenBudget(
+  usage: ReturnType<typeof createAiUsageService>,
+): Promise<{ limit: number; used: number } | undefined> {
+  const limit = Number.parseInt(process.env.CORVINE_AI_DAILY_TOKEN_BUDGET ?? '', 10);
+
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return undefined;
+  }
+
+  const now = new Date();
+  const start = new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  ));
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  const summary = await usage.aggregateUsage({
+    from: start.toISOString(),
+    to: end.toISOString(),
+  });
+
+  if (summary.totals.totalTokens < limit) {
+    return undefined;
+  }
+
+  return {
+    limit,
+    used: summary.totals.totalTokens,
+  };
+}
+
+function createWritingProvider(input: { action: string; text: string }): WritingProviderConfig | Response {
   const apiKey = process.env.OPENAI_API_KEY;
   const model = process.env.OPENAI_MODEL;
 
@@ -135,6 +186,13 @@ function createWritingProvider(input: { action: string; text: string }): Writing
         model,
       }),
     };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return Response.json({ error: 'AI provider is not configured' }, {
+      status: 503,
+      headers: privateCacheHeaders(),
+    });
   }
 
   return {

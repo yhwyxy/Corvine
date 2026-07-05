@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import type { createAuditLogService } from '../audit/audit-log.ts';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
@@ -40,9 +40,33 @@ export interface ListAiUsageLogsFilter {
   limit?: number;
 }
 
+export interface AggregateAiUsageFilter {
+  from?: string;
+  to?: string;
+}
+
+export interface AggregateAiUsageResult {
+  from?: string;
+  to?: string;
+  totals: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    requests: number;
+  };
+  operations: Array<{
+    operation: string;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    requests: number;
+  }>;
+}
+
 export interface AiUsageService {
   recordUsage(input: RecordAiUsageInput): Promise<AiUsageLog>;
   listUsageLogs(filter?: ListAiUsageLogsFilter): Promise<AiUsageLog[]>;
+  aggregateUsage(filter?: AggregateAiUsageFilter): Promise<AggregateAiUsageResult>;
 }
 
 export interface AiUsageServiceOptions {
@@ -130,6 +154,53 @@ export function createAiUsageService(
         .limit(filter.limit ?? 50);
 
       return rows.map(aiUsageLogFromRow);
+    },
+
+    async aggregateUsage(filter = {}) {
+      const rows = await database.db
+        .select()
+        .from(schema.aiUsageLogs)
+        .where(
+          and(
+            filter.from ? gte(schema.aiUsageLogs.createdAt, filter.from) : undefined,
+            filter.to ? lte(schema.aiUsageLogs.createdAt, filter.to) : undefined,
+          ),
+        );
+      const byOperation = new Map<string, AggregateAiUsageResult['operations'][number]>();
+      const totals = {
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        requests: 0,
+      };
+
+      for (const row of rows) {
+        totals.inputTokens += row.inputTokens;
+        totals.outputTokens += row.outputTokens;
+        totals.totalTokens += row.totalTokens;
+        totals.requests += 1;
+
+        const operation = byOperation.get(row.operation) ?? {
+          operation: row.operation,
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          requests: 0,
+        };
+        operation.inputTokens += row.inputTokens;
+        operation.outputTokens += row.outputTokens;
+        operation.totalTokens += row.totalTokens;
+        operation.requests += 1;
+        byOperation.set(row.operation, operation);
+      }
+
+      return {
+        from: filter.from,
+        to: filter.to,
+        totals,
+        operations: [...byOperation.values()]
+          .sort((left, right) => left.operation.localeCompare(right.operation)),
+      };
     },
   };
 }

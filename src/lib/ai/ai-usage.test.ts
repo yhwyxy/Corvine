@@ -94,3 +94,52 @@ test('AI usage service records zero tokens when provider usage is missing', asyn
   assert.equal(log.outputTokens, 0);
   assert.equal(log.totalTokens, 0);
 });
+
+test('AI usage service aggregates usage across a time range with stable operation sorting', async () => {
+  const { usage } = await createUsageFixture();
+
+  await usage.recordUsage({
+    operation: 'zeta.operation',
+    provider: 'fake',
+    model: 'fake-ai',
+    usage: { inputTokens: 4, outputTokens: 6, totalTokens: 10 },
+  });
+  await usage.recordUsage({
+    operation: 'alpha.operation',
+    provider: 'fake',
+    model: 'fake-ai',
+    usage: { inputTokens: 2, outputTokens: 3, totalTokens: 5 },
+  });
+
+  const summary = await usage.aggregateUsage({
+    from: '2026-07-05T00:00:00.000Z',
+    to: '2026-07-06T00:00:00.000Z',
+  });
+
+  assert.deepEqual(summary, {
+    from: '2026-07-05T00:00:00.000Z',
+    to: '2026-07-06T00:00:00.000Z',
+    totals: {
+      inputTokens: 6,
+      outputTokens: 9,
+      totalTokens: 15,
+      requests: 2,
+    },
+    operations: [
+      {
+        operation: 'alpha.operation',
+        inputTokens: 2,
+        outputTokens: 3,
+        totalTokens: 5,
+        requests: 1,
+      },
+      {
+        operation: 'zeta.operation',
+        inputTokens: 4,
+        outputTokens: 6,
+        totalTokens: 10,
+        requests: 1,
+      },
+    ],
+  });
+});
