@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { contentItems as seedItems, contentShares as seedShares } from '../content/seed.ts';
 import { createPublicTagIndexEntries } from '../content/tags.ts';
+import { assertRuntimeConfig } from '../config/runtime.ts';
 import * as schema from './schema.ts';
 
 export interface ContentDatabase {
@@ -15,13 +16,17 @@ export interface ContentDatabase {
 export interface ContentDatabaseOptions {
   url?: string;
   authToken?: string;
+  env?: Record<string, string | undefined>;
 }
 
 const localDatabasePath = './.data/corvine.sqlite';
 
 export function createContentDatabase(options: ContentDatabaseOptions = {}): ContentDatabase {
-  const url = options.url ?? process.env.TURSO_DATABASE_URL ?? `file:${localDatabasePath}`;
-  const authToken = options.authToken ?? process.env.TURSO_AUTH_TOKEN;
+  const env = options.env ?? process.env;
+  assertRuntimeConfig({ env, scopes: ['database'] });
+
+  const url = options.url ?? env.TURSO_DATABASE_URL ?? `file:${localDatabasePath}`;
+  const authToken = options.authToken ?? env.TURSO_AUTH_TOKEN;
 
   if (url.startsWith('file:') && url !== 'file::memory:') {
     mkdirSync(dirname(url.slice('file:'.length)), { recursive: true });

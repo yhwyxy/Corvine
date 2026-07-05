@@ -18,6 +18,12 @@ npm run build
 npm run astro -- dev --background
 ```
 
+生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
+识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
+使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
+
+配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
+
 ## Vercel
 
 Vercel 部署建议：
@@ -44,6 +50,7 @@ Vercel 部署建议：
 - `CORVINE_ADMIN_PASSWORD`
 
 `POST /api/admin/bootstrap` 带 same-origin guard 和 rate limit。已有管理员后 bootstrap 会返回冲突，不会重复创建。
+如果只配置了邮箱或密码其中一项，运行时配置诊断会报告结构化错误；两项必须同时提供。
 
 ## Media Storage
 
@@ -66,6 +73,19 @@ S3/R2 compatible 变量：
 - `CORVINE_S3_SECRET_ACCESS_KEY`
 
 Bucket 应保持私有。公开页面只应引用发布流程产生的 public variant 或可公开资源。
+当 `CORVINE_MEDIA_STORAGE=s3` 时，缺少任一必需 S3/R2 变量都会被运行时配置校验报告为
+`missing_s3_storage_env`。
+
+## Diagnostics
+
+后台只读诊断入口：
+
+```txt
+GET /api/admin/diagnostics
+```
+
+该接口要求管理员 session，未登录返回 `401`。响应始终设置 `Cache-Control: private, no-store`，
+并返回数据库、媒体、cache invalidation 和 jobs 的基础状态，以及当前运行时配置 issue。
 
 ## Backup Before Deploy
 
