@@ -1,0 +1,30 @@
+---
+import AdminAppShell from '../../components/admin/AdminAppShell.tsx'
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { loadAdminShellPageData } from '../../lib/admin/admin-shell-loader.ts'
+import { requireAdminSession } from '../../lib/auth/require-admin.ts'
+import { applyHeaders, privateCacheHeaders } from '../../lib/http/cache.ts'
+import '../../styles/admin.css'
+
+applyHeaders(Astro.response, privateCacheHeaders())
+
+const session = await requireAdminSession(Astro.cookies)
+
+if (!session) {
+  return new Response('Not authenticated', {
+    status: 401,
+    headers: privateCacheHeaders(),
+  })
+}
+
+const pathname = new URL(Astro.request.url).pathname
+const pageData = await loadAdminShellPageData(pathname)
+
+if (pageData.model.route.status === 404) {
+  Astro.response.status = 404
+}
+---
+
+<SiteLayout title={pageData.model.route.title} description="Corvine admin app shell" noindex>
+  <AdminAppShell client:load initialModel={pageData.model} initialPayload={pageData.payload} />
+</SiteLayout>
