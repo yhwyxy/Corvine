@@ -1,6 +1,7 @@
 # Production Operations Runbook
 
 本文是 Corvine Phase 7 已实现生产能力的集中运维入口。这里不记录未实现的团队权限、评论系统、复杂 RBAC、在线任意 MDX 组件编辑、Cloudflare Workers 全量迁移或完整 authenticated media proxy。
+当前实现范围以 [Implementation Status](./implementation-status.md#current-status) 为准。
 
 ## Preflight
 

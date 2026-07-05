@@ -42,3 +42,41 @@ test('implementation status no longer defers phase 7 completed capabilities', ()
     assert.doesNotMatch(phase7Tail, new RegExp(completed), `${completed} should not remain deferred`);
   }
 });
+
+test('implementation status has a current non-contradictory phase 8 summary', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  for (const heading of [
+    '## Current Status',
+    '### Implemented',
+    '### Foundation Only',
+    '### Deferred',
+  ]) {
+    assert.match(status, new RegExp(heading), `status should include ${heading}`);
+  }
+
+  for (const completed of [
+    'Media variant publish gate',
+    'Durable tag model',
+    'Admin operations surfaces',
+    'AI streaming writing',
+    'Portable Markdown rich blocks',
+    'Cloudflare compatibility smoke check',
+    'Performance observability storage',
+  ]) {
+    assert.match(status, new RegExp(completed, 'i'), `current status should list ${completed}`);
+  }
+
+  for (const stale of [
+    /NoopCacheInvalidator.*还没有连接真实 CDN provider/s,
+    /Worker daemon \/ scheduler runtime，以及后台 job\/event 诊断页面/,
+    /媒体真实 resize\/format pipeline/,
+    /更完整的审计查询界面、保留策略/,
+    /autosave。/,
+    /流式 AI 编辑器深度集成/,
+    /RUM endpoint 当前只做.*不持久化指标/s,
+    /RUM 指标持久化、趋势分析/,
+  ]) {
+    assert.doesNotMatch(status, stale);
+  }
+});
