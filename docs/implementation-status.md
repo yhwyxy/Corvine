@@ -74,25 +74,47 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 
 ## Phase 6 Foundation Only
 
-- Restore apply 只恢复数据库中的内容、版本和媒体 metadata；媒体对象二进制复制和跨 bucket 同步尚未实现。
-- 媒体 manifest 导入目前是 dry-run/计划能力，不执行真实对象复制，也不会覆盖已有 object key。
-- Revision restore 已提供 service 和 API，可被现有 revisions UI 调用；尚未新增完整的后台历史版本可视化管理界面。
 - Markdown package 规划 `attachments/` 路径并重写引用，当前导出契约以 manifest 和路径计划为准，不打包远端对象二进制。
-- 公开性能保护以测试和 build artifact 检查为主，尚未接入 Lighthouse CI 或真实 RUM 指标。
+- 远端对象到远端对象的批量同步、断点续传和跨 bucket 复制仍由外部运维流程承担。
 
 ## Phase 6 Deferred
 
-- 真实媒体对象迁移、跨存储复制和失败重试。
-- 完整版本历史管理 UI、筛选和批量恢复体验。
-- Lighthouse CI、bundle budget dashboard 和生产 RUM 监控。
+- 批量版本搜索、筛选和批量恢复体验。
+- 远端媒体对象批量同步的失败重试编排。
+
+## Phase 7 Done
+
+- Production runtime diagnostics：生产模式必须显式配置 `TURSO_DATABASE_URL`；运行时配置诊断会报告数据库、管理员 bootstrap、媒体 storage 和 S3/R2 变量的结构化 issue；`GET /api/admin/diagnostics` 提供 admin only、private/no-store 的 DB/media/cache/job 基础状态。
+- Configurable CDN purge provider：cache invalidator 保留 noop fallback，并新增通用 HTTP purge provider；path/tag purge 支持超时、非 2xx 和网络失败分类，错误进入 cache event 与 job `last_error`，由 worker retry/backoff 处理。
+- Job worker runtime：新增 worker runtime 和 `npm run worker`，支持 single-run 与 daemon，具备 claim、lease、execute、retry、terminal failed、expired lease takeover 和 graceful shutdown；admin jobs API 返回 running/failed/lease 诊断。
+- Shared guard and rate limit backend：content update guard index 与 admin rate limiter 抽象为 shared backend，默认 memory，支持 HTTP JSON KV backend；backend 写入失败时管理员写保护 fail-closed。
+- Audit log operations：admin audit API 支持 action、target、actor、entity、时间范围、分页、CSV/JSON 导出和 metadata 脱敏；retention service 支持 dry-run/apply，并只清理过期低价值登录成功日志。
+- Real media variant pipeline：图片上传通过 `sharp` 生成 `thumb`、`grid`、`article` WebP variants，记录 width/height/format/byteSize；非图片跳过 resize；归档内容会 revoke 并清理引用的 public variant object。
+- Media object restore apply：media restore 以 `media/manifest.json` 为事实源，从本地 `attachments/` 复制对象到 local/S3 storage；同 key 同 hash 复用，同 key 不同 hash 禁止覆盖，apply 前必须 dry-run 无 conflict。
+- Revision history and autosave：后台编辑页展示 revision list 并提供 restore action；autosave 会创建 `reason='autosave'` revision，保留最近 N 个 autosave，不删除 publish/manual/restore revision，且不污染 published revision。
+- AI operations safeguards：admin AI status API 不回显 secret；usage 支持时间范围聚合；`CORVINE_AI_DAILY_TOKEN_BUDGET` 超限后拒绝新 AI 写作请求；生产环境未配置 provider 时不会使用 fake fallback。
+- Production performance budgets：新增 build 后公开 bundle budget 脚本；公开 chunk 禁止 admin/editor/Plate 引用；新增默认关闭的匿名 RUM endpoint；部署文档记录 Lighthouse 本地验收和 CI 使用方式。
+- Production operations runbook：新增 `docs/operations.md`，集中记录 CDN、worker、shared backend、media pipeline、audit retention、AI quota、performance budget、RUM 和恢复演练步骤。
+
+## Phase 7 Foundation Only
+
+- RUM endpoint 当前只做 env 开关、匿名 payload 校验和接收响应，不持久化指标，也没有聚合查询。
+- Lighthouse 目前记录本地验收和 CI 接入方式，仓库未引入 Lighthouse 依赖或托管报表。
+- `performance:budget` 是构建产物脚本级预算检查，没有后台 dashboard 或历史趋势存储。
+
+## Phase 7 Deferred
+
+- RUM 指标持久化、趋势分析、告警和后台性能仪表盘。
+- Lighthouse 自动化阈值流水线和历史报告归档。
+- 远端媒体对象批量同步、断点续传和跨 bucket 迁移编排。
 
 ## Verification
 
-Phase 6 收口要求 Task 9 提交前以及最终合并回 `main` 后运行：
+Phase 7 收口要求最终提交前以及合并回 `main` 后运行：
 
 - `npm test`
 - `npm run check`
 - `npm run build`
 - `index_repository`
 
-最近一次 Phase 6 验证记录在 `docs: update phase 6 implementation status` 提交及最终 merge 后的命令输出中。
+最近一次 Phase 7 验证记录在 `docs: update phase 7 implementation status` 提交及最终 merge 后的命令输出中。
