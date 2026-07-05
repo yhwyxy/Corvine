@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
-import type { SiteJsonBackup } from './export-service.ts';
+import type { MediaManifest, SiteJsonBackup } from './export-service.ts';
 
 export type ContentImportPlanAction = 'create' | 'update' | 'skip' | 'conflict';
 
@@ -20,8 +20,49 @@ export interface ContentImportDryRunPlan {
   items: ContentImportPlanItem[];
 }
 
+export type MediaImportPlanAction = 'create' | 'reuse' | 'conflict';
+
+export interface MediaImportPlanAsset {
+  action: MediaImportPlanAction;
+  assetId: string;
+  sourceObjectKey: string;
+  reason: string;
+  localAssetId?: string;
+  plannedAssetId?: string;
+  plannedSourceObjectKey?: string;
+  plannedVariantObjectKeys?: Array<{
+    variantKey: string;
+    objectKey: string;
+  }>;
+}
+
+export interface MediaImportMarkdownRewrite {
+  path: string;
+  replacements: Array<{
+    from: string;
+    to: string;
+  }>;
+}
+
+export interface MediaImportDryRunPlan {
+  mode: 'dry-run';
+  counts: Record<MediaImportPlanAction, number>;
+  assets: MediaImportPlanAsset[];
+  markdownRewrites: MediaImportMarkdownRewrite[];
+}
+
+export interface MediaImportDryRunOptions {
+  markdownFiles?: Array<{
+    path: string;
+    content: string;
+  }>;
+}
+
 type ContentItemRow = typeof schema.contentItems.$inferSelect;
 type ContentRevisionRow = typeof schema.contentRevisions.$inferSelect;
+type MediaAssetRow = typeof schema.mediaAssets.$inferSelect;
+type MediaManifestAsset = MediaManifest['assets'][number];
+type MediaManifestVariant = MediaManifestAsset['variants'][number];
 
 export function createContentImportService(database: ContentDatabase) {
   return {
@@ -39,6 +80,26 @@ export function createContentImportService(database: ContentDatabase) {
         mode: 'dry-run',
         counts: countPlanItems(items),
         items,
+      };
+    },
+
+    async planMediaManifestImport(
+      manifest: MediaManifest,
+      options: MediaImportDryRunOptions = {},
+    ): Promise<MediaImportDryRunPlan> {
+      validateMediaManifest(manifest);
+
+      const assets = await Promise.all(
+        [...manifest.assets]
+          .sort((left, right) => mediaAssetSortKey(left).localeCompare(mediaAssetSortKey(right)))
+          .map((asset) => planMediaAssetImport(database, asset)),
+      );
+
+      return {
+        mode: 'dry-run',
+        counts: countMediaPlanAssets(assets),
+        assets,
+        markdownRewrites: createMarkdownRewritePlan(manifest, options.markdownFiles ?? []),
       };
     },
   };
@@ -190,4 +251,163 @@ function sortObject(value: unknown): unknown {
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, entry]) => [key, sortObject(entry)]),
   );
+}
+
+async function planMediaAssetImport(
+  database: ContentDatabase,
+  asset: MediaManifestAsset,
+): Promise<MediaImportPlanAsset> {
+  const existingByKey = await database.db.query.mediaAssets.findFirst({
+    where: eq(schema.mediaAssets.sourceObjectKey, asset.sourceObjectKey),
+  });
+
+  if (existingByKey && mediaAssetMatches(existingByKey, asset)) {
+    return {
+      action: 'reuse',
+      assetId: asset.id,
+      sourceObjectKey: asset.sourceObjectKey,
+      reason: 'source object key and sha256 already exist locally',
+      localAssetId: existingByKey.id,
+    };
+  }
+
+  if (existingByKey) {
+    return {
+      action: 'conflict',
+      assetId: asset.id,
+      sourceObjectKey: asset.sourceObjectKey,
+      reason: 'source object key exists locally with a different sha256',
+      localAssetId: existingByKey.id,
+      plannedAssetId: `${asset.id}-import`,
+      plannedSourceObjectKey: createPlannedSourceObjectKey(asset),
+      plannedVariantObjectKeys: asset.variants
+        .map((variant) => ({
+          variantKey: variant.variantKey,
+          objectKey: createPlannedVariantObjectKey(asset, variant),
+        }))
+        .sort((left, right) => left.variantKey.localeCompare(right.variantKey)),
+    };
+  }
+
+  return {
+    action: 'create',
+    assetId: asset.id,
+    sourceObjectKey: asset.sourceObjectKey,
+    reason: 'media asset does not exist locally',
+  };
+}
+
+function validateMediaManifest(manifest: MediaManifest): void {
+  for (const asset of manifest.assets) {
+    if (!asset.id) {
+      throw new Error('media asset is missing id');
+    }
+    if (!asset.sourceObjectKey) {
+      throw new Error(`${asset.id} is missing sourceObjectKey`);
+    }
+    if (!asset.sha256) {
+      throw new Error(`${asset.id} is missing sha256`);
+    }
+    if (!asset.attachmentPath) {
+      throw new Error(`${asset.id} is missing attachmentPath`);
+    }
+
+    for (const variant of asset.variants) {
+      if (!variant.variantKey) {
+        throw new Error(`${asset.id} has a variant missing variantKey`);
+      }
+      if (!variant.attachmentPath) {
+        throw new Error(`${asset.id}:${variant.variantKey} is missing attachmentPath`);
+      }
+    }
+  }
+}
+
+function mediaAssetMatches(local: MediaAssetRow, manifestAsset: MediaManifestAsset): boolean {
+  return local.sha256 === manifestAsset.sha256 && local.byteSize === manifestAsset.byteSize;
+}
+
+function countMediaPlanAssets(
+  assets: MediaImportPlanAsset[],
+): Record<MediaImportPlanAction, number> {
+  return {
+    create: assets.filter((asset) => asset.action === 'create').length,
+    reuse: assets.filter((asset) => asset.action === 'reuse').length,
+    conflict: assets.filter((asset) => asset.action === 'conflict').length,
+  };
+}
+
+function createMarkdownRewritePlan(
+  manifest: MediaManifest,
+  markdownFiles: Array<{ path: string; content: string }>,
+): MediaImportMarkdownRewrite[] {
+  const replacementsByRelativePath = new Map<string, string>();
+
+  for (const asset of manifest.assets) {
+    for (const variant of asset.variants) {
+      replacementsByRelativePath.set(
+        variant.attachmentPath,
+        `/media/${asset.id}/${variant.variantKey}`,
+      );
+    }
+  }
+
+  return [...markdownFiles]
+    .sort((left, right) => left.path.localeCompare(right.path))
+    .map((file) => {
+      const replacements = [...replacementsByRelativePath]
+        .map(([attachmentPath, publicPath]) => ({
+          from: createRelativePath(file.path, attachmentPath),
+          to: publicPath,
+        }))
+        .filter((replacement) => file.content.includes(replacement.from))
+        .sort((left, right) => left.from.localeCompare(right.from));
+
+      return {
+        path: file.path,
+        replacements,
+      };
+    })
+    .filter((file) => file.replacements.length > 0);
+}
+
+function createPlannedSourceObjectKey(asset: MediaManifestAsset): string {
+  return `imports/${asset.id}/source/${encodePathSegment(asset.filename)}`;
+}
+
+function createPlannedVariantObjectKey(
+  asset: MediaManifestAsset,
+  variant: MediaManifestVariant,
+): string {
+  return `imports/${asset.id}/variants/${encodePathSegment(variant.variantKey)}${
+    extensionForContentType(variant.contentType)
+  }`;
+}
+
+function mediaAssetSortKey(asset: MediaManifestAsset): string {
+  return `${asset.sourceObjectKey}:${asset.id}`;
+}
+
+function createRelativePath(fromFile: string, toFile: string): string {
+  const depth = fromFile.split('/').slice(0, -1).filter(Boolean).length;
+  return `${'../'.repeat(depth)}${toFile}`;
+}
+
+function encodePathSegment(value: string): string {
+  return encodeURIComponent(value).replaceAll('%2F', '-');
+}
+
+function extensionForContentType(contentType: string): string {
+  switch (contentType) {
+    case 'image/jpeg':
+      return '.jpg';
+    case 'image/png':
+      return '.png';
+    case 'image/webp':
+      return '.webp';
+    case 'image/gif':
+      return '.gif';
+    default:
+      return '';
+  }
 }

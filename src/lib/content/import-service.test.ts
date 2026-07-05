@@ -5,7 +5,7 @@ import {
   migrateContentDatabase,
 } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
-import type { SiteJsonBackup } from './export-service.ts';
+import type { MediaManifest, SiteJsonBackup } from './export-service.ts';
 import { createContentImportService } from './import-service.ts';
 
 async function createImportFixture() {
@@ -85,6 +85,35 @@ function createBackup(overrides: Partial<SiteJsonBackup> = {}): SiteJsonBackup {
     contentRedirects: tables.contentRedirects,
     contentShares: tables.contentShares,
     knowledgeNodes: tables.knowledgeNodes,
+    ...overrides,
+  };
+}
+
+function createMediaManifest(overrides: Partial<MediaManifest> = {}): MediaManifest {
+  return {
+    assets: [
+      {
+        id: 'media-import-1',
+        filename: 'cover.png',
+        contentType: 'image/png',
+        byteSize: 11,
+        sha256: 'sha-import',
+        sourceObjectKey: 'sources/cover.png',
+        attachmentPath: 'attachments/media-import-1/source/cover.png',
+        variants: [
+          {
+            id: 'variant-import-1',
+            variantKey: 'article-1200w',
+            objectKey: 'variants/cover-1200.png',
+            contentType: 'image/png',
+            byteSize: 11,
+            width: 1200,
+            height: 800,
+            attachmentPath: 'attachments/media-import-1/article-1200w.png',
+          },
+        ],
+      },
+    ],
     ...overrides,
   };
 }
@@ -208,4 +237,137 @@ test('content import dry run rejects unsupported and invalid backups', async () 
     }),
     /content-import-1 is missing revision revision-import-1/,
   );
+});
+
+test('media import dry run reuses an existing object with the same key and hash', async () => {
+  const { database, importService } = await createImportFixture();
+
+  await database.db.insert(schema.mediaAssets).values({
+    id: 'media-local-1',
+    sourceObjectKey: 'sources/cover.png',
+    filename: 'local-cover.png',
+    contentType: 'image/png',
+    byteSize: 11,
+    sha256: 'sha-import',
+    width: null,
+    height: null,
+    altText: null,
+    createdAt: '2026-07-01T10:00:00.000Z',
+    updatedAt: '2026-07-01T10:00:00.000Z',
+  });
+
+  const plan = await importService.planMediaManifestImport(createMediaManifest());
+
+  assert.deepEqual(plan.counts, {
+    create: 0,
+    reuse: 1,
+    conflict: 0,
+  });
+  assert.deepEqual(plan.assets, [
+    {
+      action: 'reuse',
+      assetId: 'media-import-1',
+      sourceObjectKey: 'sources/cover.png',
+      reason: 'source object key and sha256 already exist locally',
+      localAssetId: 'media-local-1',
+    },
+  ]);
+});
+
+test('media import dry run reports same key with a different hash as conflict', async () => {
+  const { database, importService } = await createImportFixture();
+
+  await database.db.insert(schema.mediaAssets).values({
+    id: 'media-local-1',
+    sourceObjectKey: 'sources/cover.png',
+    filename: 'local-cover.png',
+    contentType: 'image/png',
+    byteSize: 11,
+    sha256: 'sha-local-different',
+    width: null,
+    height: null,
+    altText: null,
+    createdAt: '2026-07-01T10:00:00.000Z',
+    updatedAt: '2026-07-01T10:00:00.000Z',
+  });
+
+  const plan = await importService.planMediaManifestImport(createMediaManifest());
+
+  assert.deepEqual(plan.counts, {
+    create: 0,
+    reuse: 0,
+    conflict: 1,
+  });
+  assert.deepEqual(plan.assets, [
+    {
+      action: 'conflict',
+      assetId: 'media-import-1',
+      sourceObjectKey: 'sources/cover.png',
+      reason: 'source object key exists locally with a different sha256',
+      localAssetId: 'media-local-1',
+      plannedAssetId: 'media-import-1-import',
+      plannedSourceObjectKey: 'imports/media-import-1/source/cover.png',
+      plannedVariantObjectKeys: [
+        {
+          variantKey: 'article-1200w',
+          objectKey: 'imports/media-import-1/variants/article-1200w.png',
+        },
+      ],
+    },
+  ]);
+});
+
+test('media import dry run rejects manifests missing required fields', async () => {
+  const { importService } = await createImportFixture();
+  const manifest = createMediaManifest({
+    assets: [
+      {
+        ...createMediaManifest().assets[0],
+        sourceObjectKey: '',
+      },
+    ],
+  });
+
+  await assert.rejects(
+    importService.planMediaManifestImport(manifest),
+    /media-import-1 is missing sourceObjectKey/,
+  );
+});
+
+test('media import dry run creates stable markdown rewrite plans from manifest paths', async () => {
+  const { importService } = await createImportFixture();
+
+  const plan = await importService.planMediaManifestImport(createMediaManifest(), {
+    markdownFiles: [
+      {
+        path: 'content/post/zeta.md',
+        content: '![Cover](../../attachments/media-import-1/article-1200w.png)',
+      },
+      {
+        path: 'content/post/alpha.md',
+        content: '![Cover](../../attachments/media-import-1/article-1200w.png)',
+      },
+    ],
+  });
+
+  assert.deepEqual(plan.markdownRewrites, [
+    {
+      path: 'content/post/alpha.md',
+      replacements: [
+        {
+          from: '../../attachments/media-import-1/article-1200w.png',
+          to: '/media/media-import-1/article-1200w',
+        },
+      ],
+    },
+    {
+      path: 'content/post/zeta.md',
+      replacements: [
+        {
+          from: '../../attachments/media-import-1/article-1200w.png',
+          to: '/media/media-import-1/article-1200w',
+        },
+      ],
+    },
+  ]);
 });
