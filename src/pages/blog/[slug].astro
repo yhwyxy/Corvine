@@ -8,6 +8,7 @@ import {
 import { canIndexContent } from '../../lib/content/policy.ts'
 import { createContentService } from '../../lib/content/content-service.ts'
 import { createContentUpdateGuardService } from '../../lib/cache/content-update-guards.ts'
+import { getFreshContentInsights } from '../../lib/ai/public-content-insights.ts'
 import { getContentDatabase, getContentRepository } from '../../lib/db/runtime.ts'
 import { applyHeaders, contentDetailCacheHeaders } from '../../lib/http/cache.ts'
 
@@ -27,6 +28,7 @@ if (!post) {
 const canonicalPath = `/blog/${post.slug}/`
 const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
 const noindex = !canIndexContent(post)
+const insights = await getFreshContentInsights(database, post)
 const guardInput = {
   contentId: post.id,
   path: canonicalPath,
@@ -63,5 +65,5 @@ applyHeaders(Astro.response, contentDetailCacheHeaders({
     ))}
   </Fragment>
 
-  <ContentDetail content={post} backHref="/blog/" backLabel="← 返回长文" />
+  <ContentDetail content={post} backHref="/blog/" backLabel="← 返回长文" insights={insights} />
 </SiteLayout>

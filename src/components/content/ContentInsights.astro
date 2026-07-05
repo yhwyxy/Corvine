@@ -1,0 +1,141 @@
+---
+import type { PublicContentInsight } from '../../lib/ai/public-content-insights.ts'
+import KnowledgeGraphView from './KnowledgeGraphView.tsx'
+import MindMapView from './MindMapView.tsx'
+
+interface Props {
+  insights: PublicContentInsight[]
+}
+
+const { insights } = Astro.props
+const summary = insights.find((insight) => insight.kind === 'summary')
+const mindmap = insights.find((insight) => insight.kind === 'mindmap')
+const knowledgeGraph = insights.find((insight) => insight.kind === 'knowledge_graph')
+const summaryText = typeof summary?.result.text === 'string' ? summary.result.text : undefined
+const highlights = Array.isArray(summary?.result.highlights)
+  ? summary.result.highlights.filter((item): item is string => typeof item === 'string').slice(0, 4)
+  : []
+---
+
+{insights.length > 0 && (
+  <section class="content-insights" aria-label="内容洞察">
+    <div class="content-insights__header">
+      <h2>内容洞察</h2>
+      <span>Generated</span>
+    </div>
+
+    {summaryText && (
+      <div class="content-insights__summary">
+        <p>{summaryText}</p>
+        {highlights.length > 0 && (
+          <ul>
+            {highlights.map((item) => <li>{item}</li>)}
+          </ul>
+        )}
+      </div>
+    )}
+
+    {(mindmap || knowledgeGraph) && (
+      <div class="content-insights__visuals">
+        {mindmap && <MindMapView client:visible root={mindmap.result.root} />}
+        {knowledgeGraph && <KnowledgeGraphView client:visible graph={knowledgeGraph.result} />}
+      </div>
+    )}
+  </section>
+)}
+
+<style>
+  .content-insights {
+    display: grid;
+    gap: 1rem;
+    margin: 0 0 2rem;
+    border-block: 1px solid var(--color-border-subtle);
+    padding: 1.25rem 0;
+  }
+
+  .content-insights__header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .content-insights__header h2 {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .content-insights__header span {
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+
+  .content-insights__summary {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .content-insights__summary p {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 0.95rem;
+    line-height: 1.7;
+  }
+
+  .content-insights__summary ul {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+    padding-left: 1rem;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  .content-insights__visuals {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  :global(.mind-map-view),
+  :global(.knowledge-graph-view) {
+    display: block;
+    width: 100%;
+    height: auto;
+    color: var(--color-text);
+  }
+
+  :global(.mind-map-view rect),
+  :global(.knowledge-graph-view rect) {
+    fill: var(--color-surface-raised);
+    stroke: var(--color-border-subtle);
+  }
+
+  :global(.mind-map-view text),
+  :global(.knowledge-graph-view text) {
+    fill: currentColor;
+    font-size: 0.75rem;
+  }
+
+  :global(.mind-map-view__root circle),
+  :global(.knowledge-graph-view__node:first-of-type circle) {
+    fill: color-mix(in oklab, var(--color-primary) 18%, var(--color-surface));
+    stroke: var(--color-primary);
+  }
+
+  :global(.mind-map-view__child rect),
+  :global(.knowledge-graph-view__node circle) {
+    fill: var(--color-surface);
+    stroke: var(--color-border);
+  }
+
+  :global(.mind-map-view__child path),
+  :global(.knowledge-graph-view__edge) {
+    fill: none;
+    stroke: var(--color-border);
+    stroke-width: 1.5;
+  }
+</style>

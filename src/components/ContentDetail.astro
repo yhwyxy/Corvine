@@ -1,5 +1,7 @@
 ---
 import ContentBody from './ContentBody.astro'
+import ContentInsights from './content/ContentInsights.astro'
+import type { PublicContentInsight } from '../lib/ai/public-content-insights.ts'
 import { formatContentDate, formatDate, getTypeLabel, getTypeTone } from '../lib/content/format.ts'
 import type { ContentItem } from '../lib/content/types.ts'
 
@@ -8,9 +10,10 @@ interface Props {
   backHref: string
   backLabel: string
   showExcerpt?: boolean
+  insights?: PublicContentInsight[]
 }
 
-const { content, backHref, backLabel, showExcerpt = true } = Astro.props
+const { content, backHref, backLabel, showExcerpt = true, insights = [] } = Astro.props
 const publishedDate = content.publishedAt ?? content.updatedAt
 const formattedDate = formatContentDate(content)
 const updatedDate =
@@ -41,6 +44,7 @@ const typeTone = getTypeTone(content.type)
     )}
   </header>
 
+  <ContentInsights insights={insights} />
   <ContentBody blocks={content.body} />
 </article>
 

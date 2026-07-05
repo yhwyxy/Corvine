@@ -8,6 +8,7 @@ import {
 import { createContentUpdateGuardService } from '../../lib/cache/content-update-guards.ts'
 import { createContentService } from '../../lib/content/content-service.ts'
 import { canIndexContent } from '../../lib/content/policy.ts'
+import { getFreshContentInsights } from '../../lib/ai/public-content-insights.ts'
 import { getContentDatabase, getContentRepository } from '../../lib/db/runtime.ts'
 import { applyHeaders, contentDetailCacheHeaders } from '../../lib/http/cache.ts'
 
@@ -27,6 +28,7 @@ if (!dynamic) {
 const canonicalPath = `/dynamics/${dynamic.slug}/`
 const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
 const noindex = !canIndexContent(dynamic)
+const insights = await getFreshContentInsights(database, dynamic)
 const guardInput = {
   contentId: dynamic.id,
   path: canonicalPath,
@@ -62,5 +64,11 @@ applyHeaders(Astro.response, contentDetailCacheHeaders({
     ))}
   </Fragment>
 
-  <ContentDetail content={dynamic} backHref="/dynamics/" backLabel="← 返回动态" showExcerpt={false} />
+  <ContentDetail
+    content={dynamic}
+    backHref="/dynamics/"
+    backLabel="← 返回动态"
+    showExcerpt={false}
+    insights={insights}
+  />
 </SiteLayout>

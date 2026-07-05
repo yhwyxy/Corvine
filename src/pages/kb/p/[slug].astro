@@ -8,6 +8,7 @@ import {
 import { createContentUpdateGuardService } from '../../../lib/cache/content-update-guards.ts'
 import { createContentService } from '../../../lib/content/content-service.ts'
 import { canIndexContent } from '../../../lib/content/policy.ts'
+import { getFreshContentInsights } from '../../../lib/ai/public-content-insights.ts'
 import { getContentDatabase, getContentRepository } from '../../../lib/db/runtime.ts'
 import { applyHeaders, contentDetailCacheHeaders } from '../../../lib/http/cache.ts'
 
@@ -27,6 +28,7 @@ if (!article) {
 const canonicalPath = `/kb/p/${article.slug}/`
 const canonicalUrl = new URL(canonicalPath, Astro.site?.origin ?? 'https://corvine.app').toString()
 const noindex = !canIndexContent(article)
+const insights = await getFreshContentInsights(database, article)
 const guardInput = {
   contentId: article.id,
   path: canonicalPath,
@@ -63,5 +65,5 @@ applyHeaders(Astro.response, contentDetailCacheHeaders({
     ))}
   </Fragment>
 
-  <ContentDetail content={article} backHref="/kb/" backLabel="← 返回知识库" />
+  <ContentDetail content={article} backHref="/kb/" backLabel="← 返回知识库" insights={insights} />
 </SiteLayout>
