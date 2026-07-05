@@ -58,6 +58,21 @@ export interface MediaImportDryRunOptions {
   }>;
 }
 
+export interface BackupRestoreApplyOptions {
+  confirmLocalRestore: boolean;
+  databaseUrl: string;
+}
+
+export interface BackupRestoreApplyResult {
+  counts: {
+    createdContent: number;
+    createdRevisions: number;
+    createdMediaAssets: number;
+    createdMediaVariants: number;
+    skippedContent: number;
+  };
+}
+
 type ContentItemRow = typeof schema.contentItems.$inferSelect;
 type ContentRevisionRow = typeof schema.contentRevisions.$inferSelect;
 type MediaAssetRow = typeof schema.mediaAssets.$inferSelect;
@@ -100,6 +115,51 @@ export function createContentImportService(database: ContentDatabase) {
         counts: countMediaPlanAssets(assets),
         assets,
         markdownRewrites: createMarkdownRewritePlan(manifest, options.markdownFiles ?? []),
+      };
+    },
+
+    async applyJsonBackupRestore(
+      backup: SiteJsonBackup,
+      options: BackupRestoreApplyOptions,
+    ): Promise<BackupRestoreApplyResult> {
+      assertLocalRestoreApplyAllowed(options);
+
+      const plan = await this.planJsonBackupImport(backup);
+      if (plan.counts.conflict > 0) {
+        throw new Error('Cannot apply backup restore with conflicts');
+      }
+
+      const contentIdsToCreate = new Set(
+        plan.items
+          .filter((item) => item.action === 'create' || item.action === 'update')
+          .map((item) => item.contentId),
+      );
+      const contentRows = backup.tables.contentItems.filter((content) =>
+        contentIdsToCreate.has(content.id)
+      );
+      const revisionRows = backup.tables.contentRevisions.filter((revision) =>
+        contentIdsToCreate.has(revision.contentId)
+      );
+
+      const statements = [
+        ...contentRows.map(createContentItemInsertStatement),
+        ...revisionRows.map(createContentRevisionInsertStatement),
+        ...backup.tables.mediaAssets.map(createMediaAssetInsertStatement),
+        ...backup.tables.mediaVariants.map(createMediaVariantInsertStatement),
+      ];
+
+      if (statements.length > 0) {
+        await database.client.batch(statements, 'write');
+      }
+
+      return {
+        counts: {
+          createdContent: contentRows.length,
+          createdRevisions: revisionRows.length,
+          createdMediaAssets: backup.tables.mediaAssets.length,
+          createdMediaVariants: backup.tables.mediaVariants.length,
+          skippedContent: plan.counts.skip,
+        },
       };
     },
   };
@@ -410,4 +470,105 @@ function extensionForContentType(contentType: string): string {
     default:
       return '';
   }
+}
+
+function assertLocalRestoreApplyAllowed(options: BackupRestoreApplyOptions): void {
+  if (!options.confirmLocalRestore) {
+    throw new Error('Backup restore apply requires confirmLocalRestore=true');
+  }
+
+  if (process.env.NODE_ENV === 'production' || !options.databaseUrl.startsWith('file:')) {
+    throw new Error('Backup restore apply is only allowed for local file databases');
+  }
+}
+
+function createContentItemInsertStatement(row: typeof schema.contentItems.$inferSelect) {
+  return createInsertOrIgnoreStatement('content_items', [
+    ['id', row.id],
+    ['type', row.type],
+    ['slug', row.slug],
+    ['title', row.title],
+    ['subtitle', row.subtitle],
+    ['status', row.status],
+    ['visibility', row.visibility],
+    ['listed', row.listed],
+    ['published_revision_id', row.publishedRevisionId],
+    ['published_at', row.publishedAt],
+    ['updated_at', row.updatedAt],
+    ['excerpt', row.excerpt],
+    ['reading_minutes', row.readingMinutes],
+    ['tags_json', row.tagsJson],
+    ['body_json', row.bodyJson],
+    ['category', row.category],
+    ['series', row.series],
+    ['location', row.location],
+  ]);
+}
+
+function createContentRevisionInsertStatement(row: typeof schema.contentRevisions.$inferSelect) {
+  return createInsertOrIgnoreStatement('content_revisions', [
+    ['id', row.id],
+    ['content_id', row.contentId],
+    ['revision_no', row.revisionNo],
+    ['slug', row.slug],
+    ['title', row.title],
+    ['content_md', row.contentMd],
+    ['body_json', row.bodyJson],
+    ['excerpt', row.excerpt],
+    ['reading_minutes', row.readingMinutes],
+    ['tags_json', row.tagsJson],
+    ['reason', row.reason],
+    ['created_at', row.createdAt],
+  ]);
+}
+
+function createMediaAssetInsertStatement(row: typeof schema.mediaAssets.$inferSelect) {
+  return createInsertOrIgnoreStatement('media_assets', [
+    ['id', row.id],
+    ['source_object_key', row.sourceObjectKey],
+    ['filename', row.filename],
+    ['content_type', row.contentType],
+    ['byte_size', row.byteSize],
+    ['sha256', row.sha256],
+    ['width', row.width],
+    ['height', row.height],
+    ['alt_text', row.altText],
+    ['created_at', row.createdAt],
+    ['updated_at', row.updatedAt],
+  ]);
+}
+
+function createMediaVariantInsertStatement(row: typeof schema.mediaVariants.$inferSelect) {
+  return createInsertOrIgnoreStatement('media_variants', [
+    ['id', row.id],
+    ['asset_id', row.assetId],
+    ['variant_key', row.variantKey],
+    ['object_key', row.objectKey],
+    ['content_type', row.contentType],
+    ['byte_size', row.byteSize],
+    ['width', row.width],
+    ['height', row.height],
+    ['is_public', row.isPublic],
+    ['created_at', row.createdAt],
+  ]);
+}
+
+function createInsertOrIgnoreStatement(
+  tableName: string,
+  columns: Array<[string, unknown]>,
+) {
+  return {
+    sql: `INSERT OR IGNORE INTO ${tableName} (${
+      columns.map(([column]) => column).join(', ')
+    }) VALUES (${columns.map(() => '?').join(', ')})`,
+    args: columns.map(([, value]) => serializeSqlValue(value)),
+  };
+}
+
+function serializeSqlValue(value: unknown): unknown {
+  if (typeof value === 'boolean') {
+    return value ? 1 : 0;
+  }
+
+  return value ?? null;
 }

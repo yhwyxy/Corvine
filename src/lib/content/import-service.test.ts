@@ -371,3 +371,105 @@ test('media import dry run creates stable markdown rewrite plans from manifest p
     },
   ]);
 });
+
+test('backup restore apply writes content and revisions after a clean dry run', async () => {
+  const { database, importService } = await createImportFixture();
+  const backup = createBackup();
+
+  const result = await importService.applyJsonBackupRestore(backup, {
+    confirmLocalRestore: true,
+    databaseUrl: 'file::memory:',
+  });
+  const contentRows = await database.db.select().from(schema.contentItems);
+  const revisionRows = await database.db.select().from(schema.contentRevisions);
+
+  assert.deepEqual(result.counts, {
+    createdContent: 1,
+    createdRevisions: 1,
+    createdMediaAssets: 0,
+    createdMediaVariants: 0,
+    skippedContent: 0,
+  });
+  assert.equal(contentRows[0]?.id, 'content-import-1');
+  assert.equal(revisionRows[0]?.id, 'revision-import-1');
+});
+
+test('backup restore apply writes media metadata with the content transaction', async () => {
+  const { database, importService } = await createImportFixture();
+  const backup = createBackup({
+    tables: {
+      ...createBackup().tables,
+      mediaAssets: [
+        {
+          id: 'media-import-1',
+          sourceObjectKey: 'sources/cover.png',
+          filename: 'cover.png',
+          contentType: 'image/png',
+          byteSize: 11,
+          sha256: 'sha-import',
+          width: 1200,
+          height: 800,
+          altText: null,
+          createdAt: '2026-07-01T10:00:00.000Z',
+          updatedAt: '2026-07-01T10:00:00.000Z',
+        },
+      ],
+      mediaVariants: [
+        {
+          id: 'variant-import-1',
+          assetId: 'media-import-1',
+          variantKey: 'article-1200w',
+          objectKey: 'variants/cover-1200.png',
+          contentType: 'image/png',
+          byteSize: 11,
+          width: 1200,
+          height: 800,
+          isPublic: true,
+          createdAt: '2026-07-01T10:00:00.000Z',
+        },
+      ],
+    },
+  });
+
+  await importService.applyJsonBackupRestore(backup, {
+    confirmLocalRestore: true,
+    databaseUrl: 'file::memory:',
+  });
+  const mediaRows = await database.db.select().from(schema.mediaAssets);
+  const variantRows = await database.db.select().from(schema.mediaVariants);
+
+  assert.equal(mediaRows[0]?.id, 'media-import-1');
+  assert.equal(variantRows[0]?.id, 'variant-import-1');
+});
+
+test('backup restore apply refuses conflicts and non-local targets', async () => {
+  const { database, importService } = await createImportFixture();
+  const backup = createBackup();
+
+  await database.db.insert(schema.contentItems).values({
+    ...backup.tables.contentItems[0],
+    title: 'Different Local Title',
+  });
+
+  await assert.rejects(
+    importService.applyJsonBackupRestore(backup, {
+      confirmLocalRestore: true,
+      databaseUrl: 'file::memory:',
+    }),
+    /Cannot apply backup restore with conflicts/,
+  );
+  await assert.rejects(
+    importService.applyJsonBackupRestore(createBackup(), {
+      confirmLocalRestore: true,
+      databaseUrl: 'libsql:\/\/prod-example.turso.io',
+    }),
+    /Backup restore apply is only allowed for local file databases/,
+  );
+  await assert.rejects(
+    importService.applyJsonBackupRestore(createBackup(), {
+      confirmLocalRestore: false,
+      databaseUrl: 'file::memory:',
+    }),
+    /Backup restore apply requires confirmLocalRestore=true/,
+  );
+});

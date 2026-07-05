@@ -10,6 +10,7 @@
     "build": "astro build",
     "check": "astro check",
     "test": "node --test \"src/**/*.test.ts\"",
+    "restore:backup": "node scripts/restore-backup.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },
