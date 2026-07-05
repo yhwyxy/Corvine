@@ -58,7 +58,7 @@ test('implementation status has a current non-contradictory phase 8 summary', ()
   for (const completed of [
     'Media variant publish gate',
     'Durable tag model',
-    'Admin operations surfaces',
+    'Admin React SPA shell',
     'AI streaming writing',
     'Portable Markdown rich blocks',
     'Cloudflare compatibility smoke check',
@@ -79,4 +79,13 @@ test('implementation status has a current non-contradictory phase 8 summary', ()
   ]) {
     assert.doesNotMatch(status, stale);
   }
+});
+
+test('implementation status marks admin as a single React SPA shell', () => {
+  const status = readFileSync('docs/implementation-status.md', 'utf8');
+
+  assert.match(status, /Admin React SPA shell/i);
+  assert.match(status, /src\/pages\/admin\/\[\.\.\.slug\]\.astro/);
+  assert.doesNotMatch(status, /多个私有入口页/);
+  assert.doesNotMatch(status, /新增 `\/admin\/jobs\/`、`\/admin\/audit\/`、`\/admin\/settings\/`、`\/admin\/tags\/` 私有入口页/);
 });
