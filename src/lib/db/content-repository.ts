@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { canIndexContent, canViewContent } from '../content/policy.ts';
+import { resolvePublishedPublicTagNames } from '../content/tag-service.ts';
 import { tagSlugFromName } from '../content/tags.ts';
 import type {
   ContentBlock,
@@ -157,10 +158,20 @@ async function publicContentFromRow(
   });
 
   if (!revision) {
-    return contentItemFromRow(row);
+    return withPublicTags(database, contentItemFromRow(row));
   }
 
-  return contentItemFromRow(row, revision);
+  return withPublicTags(database, contentItemFromRow(row, revision));
+}
+
+async function withPublicTags(
+  database: ContentDatabase,
+  content: ContentItem,
+): Promise<ContentItem> {
+  return {
+    ...content,
+    tags: await resolvePublishedPublicTagNames(database, content.id, content.tags),
+  };
 }
 
 function contentItemFromRow(

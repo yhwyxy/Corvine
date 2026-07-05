@@ -286,6 +286,19 @@ function blockToText(block: ContentBlock): string {
       return `[image] ${block.alt ?? block.url}`;
     case 'paragraph':
       return block.text;
+    case 'table':
+      return [
+        block.headers.join('\t'),
+        ...block.rows.map((row) => row.join('\t')),
+      ].join('\n');
+    case 'mermaid':
+      return `[mermaid]\n${block.text}`;
+    case 'math':
+      return `[math] ${block.text}`;
+    case 'internalLink':
+      return `[link] ${block.text} (${block.href})`;
+    case 'custom':
+      return `[custom:${block.name}] ${JSON.stringify(block.data)}`;
   }
 }
 

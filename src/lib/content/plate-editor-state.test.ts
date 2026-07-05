@@ -114,3 +114,47 @@ test('plate editor state appends uploaded images as editable image nodes', () =>
     { type: 'image', url: '/api/admin/media/asset-1/source', alt: 'Uploaded image' },
   ]);
 });
+
+test('plate editor state round-trips portable rich blocks', () => {
+  const blocks: ContentBlock[] = [
+    { type: 'table', headers: ['Name', 'Value'], rows: [['Cache', 'Warm']] },
+    { type: 'mermaid', text: 'graph TD; A-->B;' },
+    { type: 'math', text: 'E = mc^2', display: true },
+    {
+      type: 'internalLink',
+      contentId: 'content-1',
+      text: 'Related note',
+      href: '/kb/p/related/',
+    },
+    {
+      type: 'custom',
+      name: 'callout-json',
+      data: { tone: 'info', text: 'Portable payload' },
+    },
+  ];
+  const value = contentBlocksToPlateValue(blocks);
+
+  assert.deepEqual(value, [
+    {
+      type: 'table',
+      headers: ['Name', 'Value'],
+      rows: [['Cache', 'Warm']],
+      children: [{ text: '' }],
+    },
+    { type: 'mermaid', children: [{ text: 'graph TD; A-->B;' }] },
+    { type: 'math', display: true, children: [{ text: 'E = mc^2' }] },
+    {
+      type: 'internal_link',
+      contentId: 'content-1',
+      url: '/kb/p/related/',
+      children: [{ text: 'Related note' }],
+    },
+    {
+      type: 'custom',
+      name: 'callout-json',
+      data: { tone: 'info', text: 'Portable payload' },
+      children: [{ text: '' }],
+    },
+  ] satisfies Value);
+  assert.deepEqual(plateValueToContentBlocks(value), blocks);
+});

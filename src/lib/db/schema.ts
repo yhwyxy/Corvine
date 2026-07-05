@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const contentItems = sqliteTable('content_items', {
   id: text('id').primaryKey(),
@@ -134,6 +134,25 @@ export const publicTagIndex = sqliteTable('public_tag_index', {
   publishedAt: text('published_at'),
 });
 
+export const tags = sqliteTable('tags', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  visibility: text('visibility').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const contentTags = sqliteTable('content_tags', {
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  tagId: text('tag_id')
+    .notNull()
+    .references(() => tags.id),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
 export const knowledgeNodes = sqliteTable('knowledge_nodes', {
   id: text('id').primaryKey(),
   parentId: text('parent_id'),
@@ -203,6 +222,16 @@ export const aiUsageLogs = sqliteTable('ai_usage_logs', {
   entityId: text('entity_id'),
   auditLogId: text('audit_log_id').references(() => auditLogs.id),
   metadataJson: text('metadata_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const rumMetrics = sqliteTable('rum_metrics', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  value: real('value').notNull(),
+  rating: text('rating'),
+  path: text('path').notNull(),
+  metricId: text('metric_id'),
   createdAt: text('created_at').notNull(),
 });
 

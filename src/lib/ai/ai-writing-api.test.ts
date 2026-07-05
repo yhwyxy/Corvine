@@ -108,6 +108,67 @@ test('admin AI writing API returns fake suggestions and records usage plus audit
   assert.deepEqual(writeAudit?.metadata, { action: 'improve', textLength: 14 });
 });
 
+test('admin AI writing API accepts continue and translate actions', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+
+  for (const action of ['continue', 'translate']) {
+    const response = await route.POST({
+      cookies: cookiesWithSession(fixture.token),
+      request: new Request('http://localhost/api/admin/ai/write', {
+        method: 'POST',
+        body: JSON.stringify({
+          action,
+          text: 'Draft text',
+        }),
+      }),
+    } as never);
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.action, action);
+    assert.equal(body.text, `AI suggestion (${action}): Draft text`);
+  }
+
+  const usageLogs = await createAiUsageService(fixture.database).listUsageLogs();
+  assert.equal(
+    usageLogs.some((log) => log.metadata.action === 'continue'),
+    true,
+  );
+  assert.equal(
+    usageLogs.some((log) => log.metadata.action === 'translate'),
+    true,
+  );
+});
+
+test('admin AI writing API streams suggestions when requested', async () => {
+  const fixture = await createWritingApiFixture();
+  const route = await import('../../pages/api/admin/ai/write.ts');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/ai/write?stream=1', {
+      method: 'POST',
+      headers: { accept: 'text/event-stream' },
+      body: JSON.stringify({
+        action: 'continue',
+        text: 'Keep writing.',
+      }),
+    }),
+  } as never);
+  const body = await response.text();
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/);
+  assert.match(body, /AI suggestion \(continue\): Keep writing\./);
+  assert.match(body, /"done":true/);
+
+  const usageLogs = await createAiUsageService(fixture.database).listUsageLogs();
+  const streamedLog = usageLogs.find((log) => log.metadata.streamed === true);
+  assert.equal(streamedLog?.metadata.action, 'continue');
+  assert.equal(streamedLog?.metadata.streamed, true);
+});
+
 test('admin AI writing API rejects generation when the daily token budget is exhausted', async () => {
   const fixture = await createWritingApiFixture();
   const route = await import('../../pages/api/admin/ai/write.ts');

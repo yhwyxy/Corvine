@@ -9,9 +9,15 @@ import {
 
 test('admin AI panel builds whitelisted writing requests', () => {
   assert.equal(isAdminAiWritingAction('improve'), true);
+  assert.equal(isAdminAiWritingAction('continue'), true);
+  assert.equal(isAdminAiWritingAction('translate'), true);
   assert.equal(isAdminAiWritingAction('delete_everything'), false);
   assert.deepEqual(buildAiWritingRequest('summarize', 'Draft text'), {
     action: 'summarize',
+    text: 'Draft text',
+  });
+  assert.deepEqual(buildAiWritingRequest('translate', 'Draft text'), {
+    action: 'translate',
     text: 'Draft text',
   });
 });

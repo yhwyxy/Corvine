@@ -1,6 +1,7 @@
 # Production Operations Runbook
 
 本文是 Corvine Phase 7 已实现生产能力的集中运维入口。这里不记录未实现的团队权限、评论系统、复杂 RBAC、在线任意 MDX 组件编辑、Cloudflare Workers 全量迁移或完整 authenticated media proxy。
+当前实现范围以 [Implementation Status](./implementation-status.md#current-status) 为准。
 
 ## Preflight
 
@@ -9,11 +10,22 @@
 ```bash
 npm test
 npm run check
+npm run check:cloudflare-compat
 npm run build
 npm run performance:budget
 ```
 
 生产运行时必须显式配置 `TURSO_DATABASE_URL`。本地开发仍允许默认 `file:./.data/corvine.sqlite`，避免误报。只读诊断入口为 `GET /api/admin/diagnostics`，需要 admin session，响应使用 `Cache-Control: private, no-store`。
+
+## Cloudflare compatibility smoke check
+
+Cloudflare/edge 相邻部署前运行：
+
+```bash
+npm run check:cloudflare-compat
+```
+
+该脚本是源码级 smoke check，不替代完整 Cloudflare Workers 构建或迁移。它会扫描公开/edge-candidate 路径，拒绝 `bcrypt`、`node:sqlite`、公开 `src/pages` route 直接 `fs` 访问，以及 `src/lib/media/image-variants.ts` 之外的直接 `sharp` 用法。
 
 ## CDN purge provider
 
@@ -105,9 +117,11 @@ Lighthouse 本地演练：
 ```bash
 npm run build
 npm run preview
+npm run lighthouse:local -- --url http://localhost:4321/
 ```
 
-在 preview URL 上检查公开首页、公开内容详情页和知识库详情页。CI 可复用同一构建产物执行 Lighthouse 阈值。
+`lighthouse:local` 会校验 URL，并在本地未安装 Lighthouse 时打印可直接执行的 `npx lighthouse`
+命令。在 preview URL 上检查公开首页、公开内容详情页和知识库详情页。CI 可复用同一构建产物执行 Lighthouse 阈值。
 
 ## RUM endpoint
 
@@ -115,7 +129,7 @@ RUM endpoint 默认关闭：
 
 - `CORVINE_RUM_ENABLED=true`
 
-开启后，公开页面可 `POST /api/rum` 发送匿名指标。当前实现只校验并接受 payload，不写库。允许 `CLS`、`FCP`、`INP`、`LCP`、`TTFB`，并拒绝 `/admin/`、`/api/admin/`、query/hash 路径以及 email、user、session、token 等识别字段。
+开启后，公开页面可 `POST /api/rum` 发送匿名指标，并写入 `rum_metrics`。当前只保存 `name`、`value`、`rating`、`path`、`metric_id` 和 `created_at`，不保存 IP、user agent、session、actor、referrer 或 cookie。允许 `CLS`、`FCP`、`INP`、`LCP`、`TTFB`，并拒绝 `/admin/`、`/api/admin/`、query/hash 路径以及 email、user、session、token 等识别字段。
 
 ## Recovery rehearsal
 

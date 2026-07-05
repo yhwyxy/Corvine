@@ -10,6 +10,7 @@
 ```bash
 npm test
 npm run check
+npm run check:cloudflare-compat
 npm run build
 ```
 
@@ -31,8 +32,15 @@ Vercel 部署建议：
 
 - Build command：`npm run build`
 - Node.js 版本：`22.12.0` 或更新的 22.x/当前 LTS
-- 部署前在 CI 或本地运行 `npm test` 和 `npm run check`
+- 部署前在 CI 或本地运行 `npm test`、`npm run check` 和 `npm run check:cloudflare-compat`
 - 生产环境不要运行 `npm run restore:backup -- --apply --yes`
+
+## Cloudflare / Edge Smoke Check
+
+Corvine 当前生产目标仍是 Astro Node adapter；`npm run check:cloudflare-compat` 只提供 Cloudflare/edge
+相邻部署前的轻量源码检查，不代表完整 Workers 迁移。脚本会扫描公开/edge-candidate 源码，
+拒绝 `bcrypt`、`node:sqlite`、公开 `src/pages` route 直接 `fs` 访问，以及媒体 variant
+适配层之外的直接 `sharp` 用法。
 
 ## Turso / libSQL
 
@@ -230,16 +238,19 @@ Lighthouse 本地验收建议：
 ```bash
 npm run build
 npm run preview
+npm run lighthouse:local -- --url http://localhost:4321/
 ```
 
-在 preview URL 上运行 Lighthouse，重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一
-构建产物，并在 Lighthouse 阈值失败时阻断部署。
+`lighthouse:local` 不引入 Lighthouse 依赖；如果本地未安装，会打印可直接执行的 `npx lighthouse`
+命令。重点检查公开首页、公开内容详情页和知识库详情页。CI 中可复用同一构建产物，并在 Lighthouse
+阈值失败时阻断部署。
 
 轻量 RUM endpoint 默认关闭：
 
 - `CORVINE_RUM_ENABLED=true`
 
-开启后，公开页面可向 `POST /api/rum` 发送匿名指标。当前 endpoint 只校验并接受 payload，不写入库：
+开启后，公开页面可向 `POST /api/rum` 发送匿名指标。endpoint 只持久化 `rum_metrics` 中的匿名字段，
+不会保存 IP、user agent、session、actor、referrer 或 cookie：
 
 ```json
 {

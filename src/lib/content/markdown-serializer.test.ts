@@ -61,3 +61,43 @@ test('markdown serializer omits unsafe image URLs', () => {
     '![System media](/media/asset-1/article-1200w)\n\n![Remote safe](https://example.com/safe%20image.png)',
   );
 });
+
+test('markdown serializer covers portable rich blocks required by the design', () => {
+  const blocks: ContentBlock[] = [
+    { type: 'table', headers: ['Name', 'Value'], rows: [['Cache', 'Warm']] },
+    { type: 'mermaid', text: 'graph TD; A-->B;' },
+    { type: 'math', text: 'E = mc^2', display: true },
+    {
+      type: 'internalLink',
+      contentId: 'content-1',
+      text: 'Related note',
+      href: '/kb/p/related/',
+    },
+    {
+      type: 'custom',
+      name: 'callout-json',
+      data: { tone: 'info', text: 'Portable payload' },
+    },
+  ];
+
+  assert.equal(
+    serializeContentBlocksToMarkdown(blocks),
+    `| Name | Value |
+| --- | --- |
+| Cache | Warm |
+
+\`\`\`mermaid
+graph TD; A-->B;
+\`\`\`
+
+$$
+E = mc^2
+$$
+
+[Related note](/kb/p/related/)
+
+\`\`\`corvine-custom callout-json
+{"tone":"info","text":"Portable payload"}
+\`\`\``,
+  );
+});

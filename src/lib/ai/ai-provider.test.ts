@@ -136,3 +136,15 @@ test('FakeAiProvider returns queued results and records calls', async () => {
   ]);
   assert.deepEqual(json.usage, { inputTokens: 2, outputTokens: 3, totalTokens: 5 });
 });
+
+test('FakeAiProvider streams queued text responses as deltas', async () => {
+  const provider = new FakeAiProvider({ textResponses: ['hello world'] });
+  const chunks = [];
+
+  for await (const chunk of provider.streamText({ prompt: 'say hi' })) {
+    chunks.push(chunk);
+  }
+
+  assert.deepEqual(chunks.map((chunk) => chunk.textDelta).join(''), 'hello world');
+  assert.equal(chunks.at(-1)?.done, true);
+});

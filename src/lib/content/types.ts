@@ -34,6 +34,31 @@ export type ContentBlock =
       type: 'image';
       url: string;
       alt?: string;
+    }
+  | {
+      type: 'table';
+      headers: string[];
+      rows: string[][];
+    }
+  | {
+      type: 'mermaid';
+      text: string;
+    }
+  | {
+      type: 'math';
+      text: string;
+      display?: boolean;
+    }
+  | {
+      type: 'internalLink';
+      contentId: string;
+      text: string;
+      href: string;
+    }
+  | {
+      type: 'custom';
+      name: string;
+      data: Record<string, unknown>;
     };
 
 export interface ContentItem {

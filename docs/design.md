@@ -89,7 +89,23 @@ Markdown Content Collections 作为主内容源
 
 博客、知识库、絮语的真实内容存储在 Turso。
 
-### 2.3 Astro 性能如何保留
+### 2.3 当前实现对齐状态
+
+截至 Phase 8，Corvine 已把设计中的关键运行边界推进到可验证状态：
+
+- 内容发布与公开读取已围绕不可变 revision、public tag index、公开缓存失效和媒体 publish gate 收口。
+- 后台已有 jobs、audit、settings、tags、AI writing/status/usage 等私有 operations surfaces。
+- Markdown/export 覆盖 table、Mermaid、math、internal link 和 custom JSON block，公开渲染保持安全白名单。
+- 生产侧已有 runtime diagnostics、worker runtime、通用 HTTP CDN purge provider、Cloudflare compatibility smoke check、public bundle budget、匿名 RUM 存储和本地 Lighthouse helper。
+
+仍明确不纳入当前范围：
+
+- 多用户/团队权限、评论系统、复杂 RBAC。
+- 在线任意 MDX 组件编辑。
+- Cloudflare Workers 全量迁移和完整 authenticated media proxy。
+- 性能 dashboard、Lighthouse 自动化报表、成本告警和远端媒体批量同步编排。
+
+### 2.4 Astro 性能如何保留
 
 Astro 的优势不只来自构建期静态文件，也来自：
 

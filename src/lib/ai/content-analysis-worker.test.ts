@@ -173,6 +173,9 @@ test('content analysis worker retries the job when provider generation fails', a
     async generateText() {
       throw new Error('unexpected text call');
     },
+    async *streamText() {
+      throw new Error('unexpected stream call');
+    },
     async generateJson() {
       throw new Error('provider unavailable');
     },

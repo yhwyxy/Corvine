@@ -1,0 +1,24 @@
+---
+import AdminOperationsPanel from '../../components/admin/AdminOperationsPanel.tsx'
+import SiteLayout from '../../layouts/SiteLayout.astro'
+import { requireAdminSession } from '../../lib/auth/require-admin.ts'
+import { createAdminOperationsModel } from '../../lib/content/admin-operations.ts'
+import { applyHeaders, privateCacheHeaders } from '../../lib/http/cache.ts'
+
+applyHeaders(Astro.response, privateCacheHeaders())
+
+const session = await requireAdminSession(Astro.cookies)
+
+if (!session) {
+  return new Response('Not authenticated', {
+    status: 401,
+    headers: privateCacheHeaders(),
+  })
+}
+
+const model = createAdminOperationsModel({ activeKey: 'audit' })
+---
+
+<SiteLayout title="审计" description="Corvine admin audit operations" noindex>
+  <AdminOperationsPanel model={model} activeKey="audit" />
+</SiteLayout>

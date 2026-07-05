@@ -5,10 +5,12 @@ import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import {
   extractMediaVariantRefsFromContentBlocks,
+  markMediaVariantRefsPublic,
   markMediaVariantRefsPrivate,
 } from '../media/media-service.ts';
 import type { MediaStorage } from '../media/storage.ts';
 import { serializeContentBlocksToMarkdown } from './markdown-serializer.ts';
+import { resolvePublishedPublicTagNames } from './tag-service.ts';
 import { createPublicTagIndexEntries } from './tags.ts';
 import type { ContentBlock, ContentItem, PublicContentType } from './types.ts';
 
@@ -289,14 +291,23 @@ export function createContentService(
         })
         .where(eq(schema.contentItems.id, id));
 
+      const publicTags = await resolvePublishedPublicTagNames(
+        database,
+        id,
+        JSON.parse(revision.tagsJson) as string[],
+      );
       await refreshPublicTagIndex(database, {
         contentId: id,
         contentType: existing.type,
         contentSlug: slug,
         publishedRevisionId: revision.id,
         publishedAt: existing.publishedAt ?? timestamp,
-        tags: JSON.parse(revision.tagsJson) as string[],
+        tags: publicTags,
       });
+      await markMediaVariantRefsPublic(
+        database,
+        JSON.parse(revision.bodyJson) as ContentBlock[],
+      );
 
       if (oldPath && oldPath !== newPath) {
         await database.db

@@ -1,6 +1,47 @@
 # Implementation Status
 
-## Phase 4 Closeout
+## Current Status
+
+### Implemented
+
+- Media variant publish gate：上传生成的 image variants 默认 private；发布内容只公开正文引用的 media variant，归档会撤销引用 variant 并清理 public object。
+- Durable tag model：`tags` / `content_tags` 支持 public/internal tag 管理、内容分配、删除影响预览和 public tag index。
+- Admin operations surfaces：后台已有 jobs、audit、settings、tags 私有入口，串联 diagnostics、AI status、audit export、job diagnostics 和 tag service。
+- AI streaming writing：AI provider 支持 streaming contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in，usage/audit 仍完整记录。
+- Portable Markdown rich blocks：table、Mermaid、math、internal link、custom JSON block 已进入 ContentBlock、Markdown/export、Plate round-trip 和 public renderer。
+- Cloudflare compatibility smoke check：`npm run check:cloudflare-compat` 阻断公开/edge-candidate 源码中的 Node-only 运行时假设。
+- Performance observability storage：`/api/rum` 可持久化匿名 Web Vitals 到 `rum_metrics`，并提供 path/time 聚合 service；`npm run lighthouse:local` 输出本地 Lighthouse 验收命令。
+- Phase 7 production hardening：生产配置诊断、通用 HTTP CDN purge provider、worker runtime、shared guard/rate-limit backend、audit operations、media restore apply、revision/autosave、AI safeguards、performance budget 和 operations runbook 已落地。
+
+### Foundation Only
+
+- RUM 已有匿名存储与聚合 service，但还没有后台 dashboard、告警或长期报表。
+- Lighthouse 仍是本地 helper 与文档化流程，仓库不内置 Lighthouse 依赖、CI 阈值执行器或历史报告归档。
+- Shared guard/rate-limit backend 已有 memory 与 HTTP JSON KV 接口；托管 Redis/KV provider 适配和运维模板仍未内置。
+- AI provider 管理仍以环境变量和代码配置为主，后台多 provider 管理界面未实现。
+- 公开 mindmap / knowledge graph 是轻量展示，不包含真实图谱布局引擎。
+- Markdown media package 已有 manifest 和路径规划；远端对象批量同步、断点续传和跨 bucket 复制仍依赖外部运维流程。
+
+### Deferred
+
+- 多用户/团队权限、评论系统、复杂 RBAC。
+- 在线任意 MDX 组件编辑。
+- Cloudflare Workers 全量迁移和完整 authenticated media proxy。
+- 成本告警、AI provider 管理 UI、性能 dashboard、Lighthouse 自动化阈值流水线与历史报告。
+- 批量版本搜索/筛选/恢复体验。
+- 远端媒体对象批量同步、断点续传和跨 bucket 迁移编排。
+
+## Phase 8 Progress
+
+- Media variant publish gate：图片上传会生成 `thumb`、`grid`、`article` 变体，但默认保持 private；发布内容时仅将正文引用的 public media path 对应变体标记为可公开读取，归档仍会撤销引用变体并清理 public object。
+- Durable tag model：新增 `tags` 与 `content_tags`，支持 public/internal tag 管理和内容分配；发布快照、public tag index 与公共内容读取会优先使用 durable public tag，未迁移内容继续兼容 `tagsJson`。
+- Admin operations surfaces：新增 `/admin/jobs/`、`/admin/audit/`、`/admin/settings/`、`/admin/tags/` 私有入口页，共用 operations model 与轻量 React panel，聚合现有 jobs、audit、diagnostics、AI status 和 tag service 状态。
+- AI streaming writing：AI provider 新增 `streamText` contract，admin writing API 支持 `continue`、`translate` 和 SSE opt-in；非流式 JSON 路径保持兼容，stream 完成后继续记录 usage 与 audit。
+- Portable Markdown rich blocks：`ContentBlock` 覆盖 table、Mermaid、math、internal link 和 custom JSON block；Markdown/export、Plate round-trip 与 public renderer 均使用结构化安全输出，public HTML 跳过 custom payload。
+- Cloudflare compatibility smoke check：新增 `npm run check:cloudflare-compat`，扫描公开/edge-candidate 源码中的 `bcrypt`、`node:sqlite`、公开 pages 直接 `fs` 和非媒体适配层 `sharp` 用法，作为 Cloudflare/edge 相邻部署前的轻量阻断检查。
+- Performance observability storage：`/api/rum` 在 `CORVINE_RUM_ENABLED=true` 时持久化匿名 Web Vitals 指标到 `rum_metrics`，只保存 metric name/value/rating/path/metric id/created_at，并提供按 path/time 聚合的 service；`npm run lighthouse:local` 输出本地 Lighthouse 验收命令。
+
+## Phase 4 Closeout Historical Snapshot
 
 Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundation 推进到可运行安全闭环。本阶段保持 KISS/YAGNI：优先把高风险路径纳入一致的服务、任务、测试和审计模型；外部 CDN、Redis/KV、多实例协调和完整后台诊断 UI 留给后续阶段。
 
@@ -18,21 +59,19 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 
 ## Foundation Only
 
-- `NoopCacheInvalidator` 还没有连接真实 CDN provider；当前提供接口、内存测试实现和 worker 执行闭环。
+- Phase 7 已接入通用 HTTP CDN provider；provider-specific SDK 与托管配置模板仍留给后续。
 - Fast guard index 是进程内实现，适合单实例和本地开发；多实例部署仍依赖 SQL fallback。
 - Rate limiter 是进程内固定窗口实现，适合基础防护；Vercel 多实例或边缘环境需要替换为 Redis/KV 等共享 backend。
 - Private media revoke 当前标记 public variant 不可公开，并触发 cache invalidation；对象删除和生命周期清理由后续媒体清理任务承担。
 - Sanitization 当前覆盖 public renderer 与 Markdown serializer 的基础白名单；未来可加入更完整的 rich text policy 和导入净化流程。
-- Audit log 目前有写入与测试读取能力，尚未提供后台查询 UI、筛选和导出视图。
+- Phase 7 已提供 audit 查询、筛选和导出；安全事件告警仍留给后续。
 
 ## Deferred
 
-- 真实 CDN purge provider 接入和 provider-specific error 分类。
-- Worker daemon / scheduler runtime，以及后台 job/event 诊断页面。
+- Provider-specific CDN SDK 适配。
 - Redis/KV backed guard index 和 rate limiter。
-- 媒体真实 resize/format pipeline、公开 variant 删除任务和对象存储生命周期策略。
-- 更完整的审计查询界面、保留策略和安全事件告警。
-- autosave。
+- 未引用媒体清理任务和对象存储生命周期策略。
+- 安全事件告警。
 
 ## Phase 5 Done
 
@@ -50,13 +89,13 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 
 - AI provider 管理仍是代码和环境变量级别，后台多 provider 管理 UI 未实现。
 - 公开 mindmap / knowledge graph 是轻量 SVG 展示，不包含真实图谱布局引擎。
-- AI editor integration 以建议复制/应用和摘要替换为主，没有做流式编辑器深度集成。
+- AI editor integration 以建议复制/应用和摘要替换为主，尚未做逐字符写入 Plate 文档的复杂协作体验。
 - Usage observability 提供最近记录和基础过滤 API，没有成本告警、配额策略或完整可视化仪表盘。
 
 ## Phase 5 Deferred
 
 - 真实图谱布局引擎。
-- 流式 AI 编辑器深度集成。
+- 更深的 Plate 文档协作式 AI 写入体验。
 - 多 provider 管理 UI。
 - 成本告警和配额策略。
 
@@ -98,23 +137,24 @@ Phase 4 的目标是把缓存失效、安全边界和后台写路径从 foundati
 
 ## Phase 7 Foundation Only
 
-- RUM endpoint 当前只做 env 开关、匿名 payload 校验和接收响应，不持久化指标，也没有聚合查询。
-- Lighthouse 目前记录本地验收和 CI 接入方式，仓库未引入 Lighthouse 依赖或托管报表。
+- RUM endpoint 当前已有 env 开关、匿名 payload 校验、持久化和 path/time 聚合 service；后台 dashboard 与告警仍未实现。
+- Lighthouse 目前有本地 helper 和 CI 接入说明，仓库未引入 Lighthouse 依赖或托管报表。
 - `performance:budget` 是构建产物脚本级预算检查，没有后台 dashboard 或历史趋势存储。
 
 ## Phase 7 Deferred
 
-- RUM 指标持久化、趋势分析、告警和后台性能仪表盘。
+- 后台性能仪表盘、告警和长期报表。
 - Lighthouse 自动化阈值流水线和历史报告归档。
 - 远端媒体对象批量同步、断点续传和跨 bucket 迁移编排。
 
 ## Verification
 
-Phase 7 收口要求最终提交前以及合并回 `main` 后运行：
+Phase 8 收口要求最终提交前以及合并回 `main` 后运行：
 
 - `npm test`
 - `npm run check`
 - `npm run build`
+- `npm run performance:budget`
 - `index_repository`
 
-最近一次 Phase 7 验证记录在 `docs: update phase 7 implementation status` 提交及最终 merge 后的命令输出中。
+最近一次 Phase 8 验证记录在 `docs: reconcile design alignment status` 提交及最终 merge 后的命令输出中。

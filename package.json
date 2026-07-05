@@ -11,6 +11,8 @@
     "check": "astro check",
     "test": "node --test \"src/**/*.test.ts\"",
     "performance:budget": "node scripts/check-performance-budget.mjs",
+    "check:cloudflare-compat": "node scripts/check-cloudflare-compat.mjs",
+    "lighthouse:local": "node scripts/run-lighthouse-local.mjs",
     "worker": "node scripts/run-worker.mjs",
     "restore:backup": "node scripts/restore-backup.mjs",
     "preview": "astro preview",
