@@ -8,6 +8,7 @@ const AdminMediaLibrary = React.lazy(() => import('./AdminMediaLibrary.tsx'));
 const AdminOperationsPanel = React.lazy(() => import('./AdminOperationsPanel.tsx'));
 const AdminRevisionsPanel = React.lazy(() => import('./AdminRevisionsPanel.tsx'));
 const AdminSharesPanel = React.lazy(() => import('./AdminSharesPanel.tsx'));
+const AdminTagsPanel = React.lazy(() => import('./AdminTagsPanel.tsx'));
 const PlateContentEditor = React.lazy(() => import('./PlateContentEditor.tsx'));
 
 export interface AdminAppShellProps {
@@ -161,6 +162,10 @@ function AdminShellRouteView({ payload }: { payload: AdminShellPayload }) {
 
   if (payload.kind === 'media') {
     return <AdminMediaLibrary {...payload.props} />;
+  }
+
+  if (payload.kind === 'tags') {
+    return <AdminTagsPanel {...payload.props} />;
   }
 
   if (payload.kind === 'operations') {
