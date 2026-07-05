@@ -3,6 +3,7 @@
 ## Phase 8 Progress
 
 - Media variant publish gate：图片上传会生成 `thumb`、`grid`、`article` 变体，但默认保持 private；发布内容时仅将正文引用的 public media path 对应变体标记为可公开读取，归档仍会撤销引用变体并清理 public object。
+- Durable tag model：新增 `tags` 与 `content_tags`，支持 public/internal tag 管理和内容分配；发布快照、public tag index 与公共内容读取会优先使用 durable public tag，未迁移内容继续兼容 `tagsJson`。
 
 ## Phase 4 Closeout
 

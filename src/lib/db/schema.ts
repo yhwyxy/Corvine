@@ -134,6 +134,25 @@ export const publicTagIndex = sqliteTable('public_tag_index', {
   publishedAt: text('published_at'),
 });
 
+export const tags = sqliteTable('tags', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  visibility: text('visibility').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const contentTags = sqliteTable('content_tags', {
+  contentId: text('content_id')
+    .notNull()
+    .references(() => contentItems.id),
+  tagId: text('tag_id')
+    .notNull()
+    .references(() => tags.id),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
 export const knowledgeNodes = sqliteTable('knowledge_nodes', {
   id: text('id').primaryKey(),
   parentId: text('parent_id'),

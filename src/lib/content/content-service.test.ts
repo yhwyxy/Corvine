@@ -13,6 +13,7 @@ import { createJobQueue } from '../jobs/job-queue.ts';
 import { createMediaService } from '../media/media-service.ts';
 import type { MediaStorage } from '../media/storage.ts';
 import { createContentService } from './content-service.ts';
+import { createTagService } from './tag-service.ts';
 
 class CleanupMediaStorage implements MediaStorage {
   readonly deletedKeys: string[] = [];
@@ -253,6 +254,28 @@ test('publishing writes public tag index from the published snapshot only', asyn
       content_type: 'post',
     },
   ]);
+});
+
+test('publishing only exposes public tags from durable tag assignments', async () => {
+  const fixture = await createServiceFixture();
+  const tags = createTagService(fixture.database);
+  const draft = await fixture.service.createDraft({
+    type: 'post',
+    slug: 'tagged-post',
+    title: 'Tagged post',
+    excerpt: 'Only public durable tags should publish.',
+    readingMinutes: 1,
+    tags: ['Public One', 'Internal One'],
+    body: [{ type: 'paragraph', text: 'Tagged body.' }],
+  });
+  await tags.upsertTag({ name: 'Public One', visibility: 'public' });
+  await tags.upsertTag({ name: 'Internal One', visibility: 'internal' });
+  await tags.assignContentTags(draft.id, ['Public One', 'Internal One']);
+
+  await fixture.service.publishContent(draft.id);
+  const publicTags = await fixture.repository.listPublicTags();
+
+  assert.deepEqual(publicTags.map((tag) => tag.slug), ['public-one']);
 });
 
 test('publishing content makes referenced media variants publicly readable', async () => {

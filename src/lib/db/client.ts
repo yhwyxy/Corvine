@@ -4,6 +4,7 @@ import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { contentItems as seedItems, contentShares as seedShares } from '../content/seed.ts';
+import { resolvePublishedPublicTagNames } from '../content/tag-service.ts';
 import { createPublicTagIndexEntries } from '../content/tags.ts';
 import { assertRuntimeConfig } from '../config/runtime.ts';
 import * as schema from './schema.ts';
@@ -192,6 +193,24 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         ON public_tag_index(tag_slug)`,
       `CREATE INDEX IF NOT EXISTS public_tag_index_content_id_idx
         ON public_tag_index(content_id)`,
+      `CREATE TABLE IF NOT EXISTS tags (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        visibility TEXT NOT NULL CHECK (visibility IN ('public', 'internal')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS tags_visibility_slug_idx
+        ON tags(visibility, slug)`,
+      `CREATE TABLE IF NOT EXISTS content_tags (
+        content_id TEXT NOT NULL REFERENCES content_items(id),
+        tag_id TEXT NOT NULL REFERENCES tags(id),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (content_id, tag_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS content_tags_tag_id_idx
+        ON content_tags(tag_id)`,
       `CREATE TABLE IF NOT EXISTS knowledge_nodes (
         id TEXT PRIMARY KEY,
         parent_id TEXT,
@@ -417,7 +436,11 @@ async function rebuildPublicTagIndex(database: ContentDatabase): Promise<void> {
           where: sql`${schema.contentRevisions.id} = ${content.publishedRevisionId}`,
         })
       : undefined;
-    const tags = JSON.parse(revision?.tagsJson ?? content.tagsJson) as string[];
+    const tags = await resolvePublishedPublicTagNames(
+      database,
+      content.id,
+      JSON.parse(revision?.tagsJson ?? content.tagsJson) as string[],
+    );
     const contentSlug = revision?.slug ?? content.slug;
 
     entries.push(
