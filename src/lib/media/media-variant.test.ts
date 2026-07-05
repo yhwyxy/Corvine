@@ -113,6 +113,26 @@ test('media service marks public variants private and removes the public object'
   await assert.rejects(() => storage.getObject(variant.objectKey), /Missing object/);
 });
 
+test('media service can load private variants for policy evaluation without making them public', async () => {
+  const { service } = await createVariantFixture();
+  const source = await service.createSourceAsset({
+    filename: 'draft.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('source bytes'),
+  });
+  const variant = await service.createPublicVariant({
+    assetId: source.id,
+    variantKey: 'article-1200w',
+  });
+  await service.markPublicVariantPrivate(source.id, 'article-1200w');
+
+  assert.equal(await service.getPublicVariant(source.id, 'article-1200w'), undefined);
+  assert.deepEqual(await service.getVariant(source.id, 'article-1200w'), {
+    ...variant,
+    isPublic: false,
+  });
+});
+
 test('media database migration keeps variants public by default', async () => {
   const { service } = await createVariantFixture();
   const source = await service.createSourceAsset({

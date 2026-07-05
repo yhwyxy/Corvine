@@ -77,6 +77,17 @@ export function createMediaService(
       return row ? mediaVariantFromRow(row) : undefined;
     },
 
+    async getVariant(assetId: string, variantKey: string): Promise<MediaVariant | undefined> {
+      const row = await database.db.query.mediaVariants.findFirst({
+        where: and(
+          eq(schema.mediaVariants.assetId, assetId),
+          eq(schema.mediaVariants.variantKey, variantKey),
+        ),
+      });
+
+      return row ? mediaVariantFromRow(row) : undefined;
+    },
+
     async listPublicVariants(assetId: string): Promise<MediaVariant[]> {
       const rows = await database.db
         .select()

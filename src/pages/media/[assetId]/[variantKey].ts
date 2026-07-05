@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { canAccessMedia } from '../../../lib/content/policy.ts';
 import {
   getMediaService,
   getMediaStorage,
@@ -13,9 +14,9 @@ export const GET: APIRoute = async ({ params }) => {
   }
 
   const service = await getMediaService();
-  const variant = await service.getPublicVariant(assetId, variantKey);
+  const variant = await service.getVariant(assetId, variantKey);
 
-  if (!variant) {
+  if (!variant || !canAccessMedia({ media: { kind: 'variant', isPublic: variant.isPublic } })) {
     return notFoundResponse();
   }
 

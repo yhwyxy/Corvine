@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -10,7 +10,7 @@ import {
 import { createLocalMediaStorage } from './local-storage.ts';
 import { createMediaService } from './media-service.ts';
 
-test('public media route serves public variants without authentication', async () => {
+async function createPublicMediaFixture() {
   const dataDir = await mkdtemp(join(tmpdir(), 'corvine-public-media-'));
   const databaseUrl = `file:${join(dataDir, 'content.sqlite')}`;
   process.env.TURSO_DATABASE_URL = databaseUrl;
@@ -27,6 +27,12 @@ test('public media route serves public variants without authentication', async (
       createId: (prefix) => `${prefix}-fixed`,
     },
   );
+
+  return { database, service };
+}
+
+test('public media route serves public variants without authentication', async () => {
+  const { service } = await createPublicMediaFixture();
   const asset = await service.createSourceAsset({
     filename: 'cover.png',
     contentType: 'image/png',
@@ -72,4 +78,35 @@ test('public media route serves public variants without authentication', async (
   } as never);
 
   assert.equal(revoked.status, 404);
+});
+
+test('public media route rejects private variants through media policy', async () => {
+  const { service } = await createPublicMediaFixture();
+  const asset = await service.createSourceAsset({
+    filename: 'private.png',
+    contentType: 'image/png',
+    body: new TextEncoder().encode('private bytes'),
+  });
+  await service.createPublicVariant({
+    assetId: asset.id,
+    variantKey: 'article-1200w',
+  });
+  await service.markPublicVariantPrivate(asset.id, 'article-1200w');
+
+  const route = await import('../../pages/media/[assetId]/[variantKey].ts');
+  const response = await route.GET({
+    params: { assetId: asset.id, variantKey: 'article-1200w' },
+  } as never);
+
+  assert.equal(response.status, 404);
+});
+
+test('public media route evaluates variants through the shared media policy', async () => {
+  const routeSource = await readFile(
+    new URL('../../pages/media/[assetId]/[variantKey].ts', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(routeSource, /canAccessMedia/);
+  assert.doesNotMatch(routeSource, /getPublicVariant/);
 });
