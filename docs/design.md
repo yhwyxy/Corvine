@@ -426,6 +426,7 @@ CREATE TABLE content_revisions (
 | 类型扩展表 | blog_posts(category/series/cover_id)、content_dynamics(location/mood) | category/series/location 内联 content_items；cover_id、mood 暂未实现 | 内联降低 join；cover/mood 属功能扩展，列后续 Phase |
 | content_revisions 快照字段 | content_meta_json / toc_json / public_meta_json | 暂未实现 | TOC 渲染、OG 快照功能未上线；content_hash 已补（见下） |
 | knowledge_nodes.node_slug | UNIQUE | slug 允许重复（无约束） | 公开路由锚定 content_items.slug（已 UNIQUE(type,slug)），node slug 不作公开身份；如需唯一性后续单独评估 |
+| CSRF 防护 | CSRF token for mutations | Origin + Sec-Fetch-Site 头校验 | 浏览器原生头不可伪造，等效安全，无 token 管理开销 |
 
 ### 字段命名映射
 
@@ -1039,6 +1040,8 @@ content_items(type='dynamic')
 - 登录限流
 - 退出删除 session
 - 管理员密码不要长期放在环境变量中，环境变量只用于首次初始化
+
+> **实现说明**：CSRF 防护使用 `requireSameOriginRequest` 校验 `Origin` + `Sec-Fetch-Site` 头（浏览器自动设置，JavaScript 无法伪造），替代设计中的 CSRF token 方案。等效安全级别，无额外 token 管理开销。安全方法（GET/HEAD/OPTIONS）直接放行；有 `Origin` 头时校验同源；无 `Origin` 头时校验 `Sec-Fetch-Site` 为 `same-origin` / `same-site` / `none`。
 
 ### 12.3 关键边界
 
