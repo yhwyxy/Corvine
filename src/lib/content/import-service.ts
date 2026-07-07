@@ -695,6 +695,7 @@ function createContentItemInsertStatement(row: typeof schema.contentItems.$infer
     ['published_revision_id', row.publishedRevisionId],
     ['published_at', row.publishedAt],
     ['updated_at', row.updatedAt],
+    ['created_at', row.createdAt],
     ['excerpt', row.excerpt],
     ['reading_minutes', row.readingMinutes],
     ['tags_json', row.tagsJson],

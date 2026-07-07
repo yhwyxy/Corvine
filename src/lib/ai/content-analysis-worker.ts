@@ -243,6 +243,7 @@ function contentFromRow(row: ContentRow): ContentItem {
     publishedRevisionId: row.publishedRevisionId ?? undefined,
     publishedAt: row.publishedAt ?? undefined,
     updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
     excerpt: row.excerpt,
     readingMinutes: row.readingMinutes,
     tags: JSON.parse(row.tagsJson) as string[],

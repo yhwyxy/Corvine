@@ -831,3 +831,21 @@ test('content service autosave retention keeps publish manual and restore revisi
     ['Autosave 3', 'Autosave 2'],
   );
 });
+
+test('createDraft 设置 createdAt 并由返回的 content 暴露', async () => {
+  const { service } = await createServiceFixture();
+
+  const created = await service.createDraft({
+    type: 'post',
+    slug: 'created-at-test',
+    title: 'Created At Test',
+    excerpt: '',
+    readingMinutes: 1,
+    tags: [],
+    body: [{ type: 'paragraph', text: 'hello' }],
+  });
+
+  assert.equal(typeof created.createdAt, 'string', 'createdAt 应为字符串');
+  assert.ok((created.createdAt as string | undefined)?.length ?? 0 > 0, 'createdAt 应非空');
+  assert.equal(created.createdAt, '2026-07-03T12:00:00.000Z', 'createdAt 应等于 fixture now');
+});

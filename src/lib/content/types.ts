@@ -73,6 +73,7 @@ export interface ContentItem {
   publishedRevisionId?: string;
   publishedAt?: string;
   updatedAt: string;
+  createdAt: string;
   excerpt: string;
   readingMinutes: number;
   tags: string[];

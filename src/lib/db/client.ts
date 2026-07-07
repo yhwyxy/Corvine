@@ -59,6 +59,7 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         published_revision_id TEXT,
         published_at TEXT,
         updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
         excerpt TEXT NOT NULL,
         reading_minutes INTEGER NOT NULL,
         tags_json TEXT NOT NULL,
@@ -343,6 +344,10 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
     database,
     'ALTER TABLE media_variants ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1',
   );
+  await executeIgnoringDuplicateColumn(
+    database,
+    "ALTER TABLE content_items ADD COLUMN created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+  );
 
   await rebuildPublicTagIndex(database);
 }
@@ -363,6 +368,7 @@ export async function seedContentDatabase(database: ContentDatabase): Promise<vo
         publishedRevisionId: undefined,
         publishedAt: item.publishedAt,
         updatedAt: item.updatedAt,
+        createdAt: item.updatedAt,
         excerpt: item.excerpt,
         readingMinutes: item.readingMinutes,
         tagsJson: JSON.stringify(item.tags),

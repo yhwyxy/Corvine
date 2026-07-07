@@ -15,6 +15,7 @@ function createContent(overrides: Partial<ContentItem> = {}): ContentItem {
     publishedRevisionId: 'revision-1',
     publishedAt: '2026-07-05T14:00:00.000Z',
     updatedAt: '2026-07-05T14:00:00.000Z',
+    createdAt: '2026-07-05T14:00:00.000Z',
     excerpt: 'Public insight fixture.',
     readingMinutes: 2,
     tags: ['AI'],

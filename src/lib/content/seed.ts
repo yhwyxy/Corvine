@@ -12,6 +12,7 @@ export const contentItems: ContentItem[] = [
     listed: true,
     publishedAt: '2026-06-29T09:30:00.000Z',
     updatedAt: '2026-06-29T09:30:00.000Z',
+    createdAt: '2026-06-29T09:30:00.000Z',
     excerpt:
       'Corvine 的公开页不追求整站 rebuild，而是让数据库、发布快照和缓存标签共同守住内容一致性。',
     readingMinutes: 5,
@@ -50,6 +51,7 @@ export const contentItems: ContentItem[] = [
     listed: true,
     publishedAt: '2026-06-28T14:10:00.000Z',
     updatedAt: '2026-06-28T14:10:00.000Z',
+    createdAt: '2026-06-28T14:10:00.000Z',
     excerpt:
       '知识节点可以被整理、拖拽、重命名，但公开 canonical URL 必须锚定稳定身份。',
     readingMinutes: 4,
@@ -85,6 +87,7 @@ export const contentItems: ContentItem[] = [
     listed: true,
     publishedAt: '2026-06-27T20:15:00.000Z',
     updatedAt: '2026-06-27T20:15:00.000Z',
+    createdAt: '2026-06-27T20:15:00.000Z',
     excerpt:
       '一条轻量动态：路灯、湿润的砖面、还有临时冒出来的写作标题。',
     readingMinutes: 1,
@@ -107,6 +110,7 @@ export const contentItems: ContentItem[] = [
     visibility: 'private',
     listed: false,
     updatedAt: '2026-06-30T08:00:00.000Z',
+    createdAt: '2026-06-30T08:00:00.000Z',
     excerpt: '草稿内容只应存在于后台和私有预览里。',
     readingMinutes: 2,
     tags: ['内部'],
@@ -127,6 +131,7 @@ export const contentItems: ContentItem[] = [
     listed: false,
     publishedAt: '2026-06-26T12:00:00.000Z',
     updatedAt: '2026-06-26T12:00:00.000Z',
+    createdAt: '2026-06-26T12:00:00.000Z',
     excerpt: '非公开分享可以访问，但不能进入公开索引。',
     readingMinutes: 3,
     tags: ['分享', '私密'],

@@ -14,6 +14,7 @@ const contentItem = {
   visibility: 'public',
   listed: true,
   updatedAt: '2026-07-05T08:00:00.000Z',
+  createdAt: '2026-07-05T08:00:00.000Z',
   excerpt: 'Loaded by shell.',
   readingMinutes: 3,
   tags: ['Shell'],

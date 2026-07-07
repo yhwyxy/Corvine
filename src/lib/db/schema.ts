@@ -12,6 +12,7 @@ export const contentItems = sqliteTable('content_items', {
   publishedRevisionId: text('published_revision_id'),
   publishedAt: text('published_at'),
   updatedAt: text('updated_at').notNull(),
+  createdAt: text('created_at').notNull(),
   excerpt: text('excerpt').notNull(),
   readingMinutes: integer('reading_minutes').notNull(),
   tagsJson: text('tags_json').notNull(),

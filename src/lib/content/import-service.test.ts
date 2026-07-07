@@ -54,6 +54,7 @@ function createBackup(overrides: Partial<SiteJsonBackup> = {}): SiteJsonBackup {
     publishedRevisionId: 'revision-import-1',
     publishedAt: '2026-07-01T10:00:00.000Z',
     updatedAt: '2026-07-01T10:00:00.000Z',
+    createdAt: '2026-07-01T10:00:00.000Z',
     excerpt: 'Imported excerpt.',
     readingMinutes: 3,
     tagsJson: '["import"]',

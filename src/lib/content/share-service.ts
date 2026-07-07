@@ -260,6 +260,7 @@ function contentItemFromRow(row: ContentRow, revision?: RevisionRow): ContentIte
     publishedRevisionId: row.publishedRevisionId ?? undefined,
     publishedAt: row.publishedAt ?? undefined,
     updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
     excerpt: revision?.excerpt ?? row.excerpt,
     readingMinutes: revision?.readingMinutes ?? row.readingMinutes,
     tags: JSON.parse(revision?.tagsJson ?? row.tagsJson) as string[],

@@ -96,6 +96,7 @@ test('content database migration backfills public tag index for existing public 
     listed: true,
     publishedAt: '2026-07-04T00:00:00.000Z',
     updatedAt: '2026-07-04T00:00:00.000Z',
+    createdAt: '2026-07-04T00:00:00.000Z',
     excerpt: 'Existing rows need a public tag index during migration.',
     readingMinutes: 2,
     tagsJson: JSON.stringify(['Migrated Tag']),

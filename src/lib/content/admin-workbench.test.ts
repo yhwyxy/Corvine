@@ -17,6 +17,7 @@ const content = {
   visibility: 'private',
   listed: false,
   updatedAt: '2026-07-03T12:00:00.000Z',
+  createdAt: '2026-07-03T12:00:00.000Z',
   excerpt: 'A row used by the admin workbench.',
   readingMinutes: 2,
   tags: ['Admin'],
