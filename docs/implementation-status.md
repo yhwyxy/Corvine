@@ -160,3 +160,24 @@ Phase 8 收口要求最终提交前以及合并回 `main` 后运行：
 - `index_repository`
 
 最近一次 Phase 8 验证记录在 `docs: reconcile design alignment status` 提交及最终 merge 后的命令输出中。
+
+## 设计文档对齐修复（2026-07-07）
+
+针对 design.md v2.4 与实现的 schema/文档偏差核对，完成：
+
+**改实现（补真实缺失字段）：**
+- content_items.created_at（R1）
+- content_shares.created_at / updated_at（S5 时间戳）
+- media_assets.visibility(default private) / owner_content_id（S4）
+- content_revisions.content_hash（S3 stale 检测）
+
+**改文档（登记有意取舍，详见 design.md §6.4）：**
+- content_update_guards 演进模型（id PK + expiresAt，R2）
+- 公开身份锚 content_slug 而非 node_slug（R3，§9.3）
+- content_bodies 内联取舍、类型字段内联、命名映射表（S1/S2/S6）
+
+**暂缓（列后续 Phase）：**
+- blog cover_id / content_dynamics mood（S2 功能扩展）
+- content_revisions content_meta_json / toc_json / public_meta_json（S3 功能扩展）
+- content_shares.pin_order（S5 排序功能）
+- media_assets.visibility 读侧访问拦截（归 media-access-policy 计划）
