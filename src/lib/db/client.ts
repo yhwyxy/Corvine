@@ -117,7 +117,9 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         password_protected INTEGER NOT NULL DEFAULT 0,
         password_hash TEXT,
         expires_at TEXT,
-        revoked_at TEXT
+        revoked_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       )`,
       `CREATE TABLE IF NOT EXISTS cache_invalidation_events (
         id TEXT PRIMARY KEY,
@@ -348,6 +350,14 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
     database,
     "ALTER TABLE content_items ADD COLUMN created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
   );
+  await executeIgnoringDuplicateColumn(
+    database,
+    "ALTER TABLE content_shares ADD COLUMN created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+  );
+  await executeIgnoringDuplicateColumn(
+    database,
+    "ALTER TABLE content_shares ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+  );
 
   await rebuildPublicTagIndex(database);
 }
@@ -426,6 +436,8 @@ export async function seedContentDatabase(database: ContentDatabase): Promise<vo
         passwordProtected: share.passwordProtected,
         expiresAt: share.expiresAt,
         revokedAt: share.revokedAt,
+        createdAt: share.createdAt,
+        updatedAt: share.updatedAt,
       })),
     )
     .onConflictDoNothing();

@@ -63,6 +63,7 @@ export function createContentShareService(
       }
 
       const passwordProtected = Boolean(input.password);
+      const timestamp = now().toISOString();
       const share = {
         id: createId(),
         contentId,
@@ -73,10 +74,11 @@ export function createContentShareService(
         passwordHash: input.password ? await hashPassword(input.password) : undefined,
         expiresAt: input.expiresAt,
         revokedAt: undefined,
+        createdAt: timestamp,
+        updatedAt: timestamp,
       } satisfies typeof schema.contentShares.$inferInsert;
 
       await database.db.insert(schema.contentShares).values(share);
-      const timestamp = now().toISOString();
       const path = getSharePath(share.shareCode);
       const cacheTags = shareInvalidationCacheTags(contentId, share.shareCode);
       await cacheInvalidationEvents.recordEvent({
@@ -180,6 +182,7 @@ export function createContentShareService(
         ...share,
         enabled: false,
         revokedAt: timestamp,
+        updatedAt: timestamp,
       };
 
       await database.db
@@ -187,6 +190,7 @@ export function createContentShareService(
         .set({
           enabled: false,
           revokedAt: timestamp,
+          updatedAt: timestamp,
         })
         .where(eq(schema.contentShares.shareCode, shareCode));
       const path = getSharePath(share.shareCode);
@@ -281,6 +285,8 @@ function contentShareFromRow(row: ShareRow | typeof schema.contentShares.$inferI
     passwordProtected: row.passwordProtected ?? false,
     expiresAt: row.expiresAt ?? undefined,
     revokedAt: row.revokedAt ?? undefined,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 

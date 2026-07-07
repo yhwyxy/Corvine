@@ -152,6 +152,8 @@ export const contentShares: ContentShare[] = [
     enabled: true,
     listed: false,
     passwordProtected: false,
+    createdAt: '2025-08-19T12:00:00.000Z',
+    updatedAt: '2025-08-19T12:00:00.000Z',
   },
   {
     id: 'share-field-note-expired',
@@ -161,5 +163,7 @@ export const contentShares: ContentShare[] = [
     listed: false,
     passwordProtected: false,
     expiresAt: '2025-01-01T00:00:00.000Z',
+    createdAt: '2024-12-20T08:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
   },
 ];

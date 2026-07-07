@@ -12,6 +12,8 @@ const activeShare = {
   passwordProtected: false,
   expiresAt: undefined,
   revokedAt: undefined,
+  createdAt: '2026-07-03T12:00:00.000Z',
+  updatedAt: '2026-07-03T12:00:00.000Z',
 } satisfies ContentShare;
 
 test('media policy allows anonymous access only to public variants', () => {

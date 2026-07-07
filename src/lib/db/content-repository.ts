@@ -211,5 +211,7 @@ function contentShareFromRow(row: ShareRow): ContentShare {
     passwordProtected: row.passwordProtected,
     expiresAt: row.expiresAt ?? undefined,
     revokedAt: row.revokedAt ?? undefined,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

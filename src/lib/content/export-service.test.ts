@@ -267,6 +267,8 @@ test('site backup exports a stable JSON contract for all content asset tables', 
     passwordHash: 'secret-password-hash',
     expiresAt: null,
     revokedAt: null,
+    createdAt: '2026-07-03T12:00:00.000Z',
+    updatedAt: '2026-07-03T12:00:00.000Z',
   });
   await database.db.insert(schema.knowledgeNodes).values({
     id: 'node-z',

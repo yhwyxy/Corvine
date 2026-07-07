@@ -326,3 +326,30 @@ test('share service records cache invalidation events when shares are created an
     ],
   );
 });
+
+test('share timestamps are persisted on create and updated on revoke', async () => {
+  const fixture = await createShareFixture();
+  const contentId = await createPublishedUnlistedContent(fixture);
+
+  const share = await fixture.shareService.createShare(contentId);
+
+  // content_shares.created_at / updated_at must be persisted on insert (design.md §13)
+  assert.equal(share.createdAt, '2026-07-03T12:00:00.000Z');
+  assert.equal(share.updatedAt, '2026-07-03T12:00:00.000Z');
+
+  const persistedRow = await fixture.database.db.query.contentShares.findFirst({
+    where: eq(schema.contentShares.shareCode, share.shareCode),
+  });
+  assert.equal(persistedRow?.createdAt, '2026-07-03T12:00:00.000Z');
+  assert.equal(persistedRow?.updatedAt, '2026-07-03T12:00:00.000Z');
+
+  const revoked = await fixture.shareService.revokeShare(share.shareCode);
+  assert.ok(revoked, 'revoked share should be returned');
+  // revoke must refresh updated_at (S5: content_shares timestamps)
+  assert.equal(revoked?.updatedAt, '2026-07-03T12:00:00.000Z');
+
+  const revokedRow = await fixture.database.db.query.contentShares.findFirst({
+    where: eq(schema.contentShares.shareCode, share.shareCode),
+  });
+  assert.equal(revokedRow?.updatedAt, '2026-07-03T12:00:00.000Z');
+});

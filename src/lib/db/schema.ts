@@ -75,6 +75,8 @@ export const contentShares = sqliteTable('content_shares', {
   passwordHash: text('password_hash'),
   expiresAt: text('expires_at'),
   revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 });
 
 export const cacheInvalidationEvents = sqliteTable('cache_invalidation_events', {

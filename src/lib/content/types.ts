@@ -92,6 +92,8 @@ export interface ContentShare {
   passwordProtected: boolean;
   expiresAt?: string;
   revokedAt?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ViewContentInput {
