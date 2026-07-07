@@ -414,6 +414,41 @@ CREATE TABLE content_revisions (
 - 手动创建快照
 - 恢复旧版本前
 
+## 6.4 实现取舍与命名映射（v2.4 对齐登记）
+
+本节登记实现相对上述表结构的**有意取舍**，重构时不应据此回退语义等价项。
+
+### 取舍说明
+
+| 项 | 设计描述 | 实现取舍 | 理由 |
+|---|---|---|---|
+| content_bodies 表 | 独立表存编辑态（content_md/json/excerpt/toc/hash） | 字段内联 content_items，公开读取统一经 `publishedRevisionId` 用 revision 覆盖 title/slug/excerpt/tags/body | revision 覆盖已保证草稿不污染公开端，独立表为物理拆分无运行时收益 |
+| 类型扩展表 | blog_posts(category/series/cover_id)、content_dynamics(location/mood) | category/series/location 内联 content_items；cover_id、mood 暂未实现 | 内联降低 join；cover/mood 属功能扩展，列后续 Phase |
+| content_revisions 快照字段 | content_meta_json / toc_json / public_meta_json | 暂未实现 | TOC 渲染、OG 快照功能未上线；content_hash 已补（见下） |
+| knowledge_nodes.node_slug | UNIQUE | slug 允许重复（无约束） | 公开路由锚定 content_items.slug（已 UNIQUE(type,slug)），node slug 不作公开身份；如需唯一性后续单独评估 |
+
+### 字段命名映射
+
+设计字段名与实现字段名差异（实现命名已落地，重构风险大，登记映射）：
+
+| 表 | 设计字段 | 实现字段 |
+|---|---|---|
+| media_assets | original_sha256 | sha256 |
+| media_assets | mime_type | contentType |
+| media_assets | size | byteSize |
+| media_assets | visibility | visibility（已补，default private） |
+| media_assets | owner_content_id | ownerContentId（已补，nullable） |
+| media_variants | variant | variantKey |
+| media_variants | format | contentType |
+| media_variants | public_url | （未实现，公开 URL 由 object_key + 域名派生） |
+| content_analysis | data_json | resultJson |
+| content_analysis | content_hash | sourceHash |
+| content_analysis | model | （未实现） |
+| cache_invalidation_events | attempts | （下沉至 jobs.attempts） |
+| content_shares | pin_order | （未实现，排序后续） |
+| content_shares | created_at / updated_at | createdAt / updatedAt（已补） |
+| content_revisions | content_hash | contentHash（已补） |
+
 ---
 
 ## 7. 可见性与分享层
@@ -635,6 +670,8 @@ content_items.published_revision_id = 当前公开版本
 - 知识库树路径只作为面包屑和侧边栏展示路径；节点移动不改变 canonical URL。
 - 如果提供可读树路径作为辅助入口，它只能是非 canonical alias；节点移动时可以写入旧 alias 重定向，但不得要求子文章批量改 canonical URL。
 
+> **实现说明**：代码中发布/恢复 slug 冲突检查使用 `publishSlugConflictCount`（限定 `type+slug+published_revision_id IS NOT NULL+id!=current`），公开页面解析使用 `resolvePublicContentRow`（限定 `type+slug+id!=redirectMatch.id`）。两处 query 均匹配本节公开身份模型——公开身份仅限 type+slug+有 publishedRevisionId 的行，draft/revoke/没有 publishedRevisionId 的行不进入公开路由。
+
 ```sql
 CREATE TABLE content_redirects (
   id          TEXT PRIMARY KEY,
@@ -700,6 +737,8 @@ CREATE TABLE content_update_guards (
 ```
 
 `content_update_guards` 是事务事实源，不是每个公开请求都必须查询的热路径表。发布事务写入 SQL guard 后，同步或异步写入一个短 TTL 的快速 guard index，用于边缘请求的廉价判断。
+
+> **实现说明**：代码中 guard 写入使用 publishContent 内 `writePublishGuards` helper（`batchContentUpdateGuards` → `contentUpdateGuards` 表；当前仅 SQL 快速层，无 Redis/KV）。guard 检查使用 `ContentUpdateGuardService.checkContentUpdateGuard`（`contentUpdateGuards` 表 `expiresAt > now` 条件）。与本节设计一致：SQL 表为事务事实源，快速层按环境扩展。
 
 快速层可以按部署环境选择：
 
@@ -1039,6 +1078,8 @@ CREATE TABLE media_assets (
   height            INTEGER,
   created_at        INTEGER NOT NULL
 );
+
+> **实现说明**：代码中 `media_assets` 表字段命名采用 camelCase 惯例——`mime_type` → `contentType`、`size` → `byteSize`、`original_sha256` → `sha256`；时间字段使用 `created_at` + `updated_at`（设计仅 `created_at`）。`visibility`（default 'private'）和 `owner_content_id`（nullable）已于 v2.4 对齐补齐。公开变体生成仅在 source asset 的 visibility 为 public 时允许；owner_content_id 用于追溯 embedded media 所属 content item。
 
 CREATE TABLE media_variants (
   id            TEXT PRIMARY KEY,
