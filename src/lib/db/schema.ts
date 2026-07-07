@@ -36,6 +36,7 @@ export const contentRevisions = sqliteTable('content_revisions', {
   readingMinutes: integer('reading_minutes').notNull(),
   tagsJson: text('tags_json').notNull(),
   reason: text('reason').notNull(),
+  contentHash: text('content_hash').notNull(),
   createdAt: text('created_at').notNull(),
 });
 

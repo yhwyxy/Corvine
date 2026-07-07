@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { desc, eq, sql } from 'drizzle-orm';
 import { createCacheInvalidationEventService } from '../cache/cache-invalidation-events.ts';
 import { createContentUpdateGuardService } from '../cache/content-update-guards.ts';
@@ -65,6 +66,7 @@ export interface ContentRevision {
   readingMinutes: number;
   tags: string[];
   reason: 'publish' | 'manual_save' | 'ai_rewrite' | 'restore' | 'autosave';
+  contentHash: string;
   createdAt: string;
 }
 
@@ -72,6 +74,10 @@ export interface ContentRedirect {
   fromPath: string;
   toPath: string;
   status: number;
+}
+
+export function computeContentHash(bodyJson: string): string {
+  return createHash('sha256').update(bodyJson).digest('hex');
 }
 
 export function createContentService(
@@ -188,6 +194,7 @@ export function createContentService(
         readingMinutes: updated.readingMinutes,
         tagsJson: updated.tagsJson,
         reason: 'autosave',
+        contentHash: computeContentHash(updated.bodyJson),
         createdAt: timestamp,
       });
       await pruneAutosaveRevisions(database, id, autosaveRevisionLimit);
@@ -274,6 +281,7 @@ export function createContentService(
         readingMinutes: existing.readingMinutes,
         tagsJson: existing.tagsJson,
         reason: 'publish',
+        contentHash: computeContentHash(existing.bodyJson),
         createdAt: timestamp,
       } satisfies typeof schema.contentRevisions.$inferInsert;
       const newPath = getPublicPath(existing.type as PublicContentType, slug);
@@ -386,6 +394,7 @@ export function createContentService(
         readingMinutes: row.readingMinutes,
         tags: JSON.parse(row.tagsJson) as string[],
         reason: row.reason as ContentRevision['reason'],
+        contentHash: row.contentHash,
         createdAt: row.createdAt,
       }));
     },
@@ -414,6 +423,7 @@ export function createContentService(
         readingMinutes: existing.readingMinutes,
         tagsJson: existing.tagsJson,
         reason: 'restore',
+        contentHash: computeContentHash(existing.bodyJson),
         createdAt: timestamp,
       } satisfies typeof schema.contentRevisions.$inferInsert;
       const update = {

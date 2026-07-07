@@ -75,6 +75,7 @@ function createBackup(overrides: Partial<SiteJsonBackup> = {}): SiteJsonBackup {
     readingMinutes: 3,
     tagsJson: '["import"]',
     reason: 'publish',
+    contentHash: 'e'.repeat(64),
     createdAt: '2026-07-01T10:00:00.000Z',
   } satisfies typeof schema.contentRevisions.$inferSelect;
   const tables = {

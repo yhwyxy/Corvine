@@ -721,6 +721,7 @@ function createContentRevisionInsertStatement(row: typeof schema.contentRevision
     ['reading_minutes', row.readingMinutes],
     ['tags_json', row.tagsJson],
     ['reason', row.reason],
+    ['content_hash', row.contentHash],
     ['created_at', row.createdAt],
   ]);
 }

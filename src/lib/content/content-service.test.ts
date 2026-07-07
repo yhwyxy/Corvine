@@ -190,6 +190,39 @@ test('content service stores serialized markdown in published revisions', async 
   );
 });
 
+test('published revisions carry a content-derived hash (S3, design.md §13)', async () => {
+  const { service, database } = await createServiceFixture();
+
+  const draft = await service.createDraft({
+    type: 'knowledge',
+    slug: 'hash-stable-slug',
+    title: 'Hash Stable',
+    excerpt: 'Hash excerpt.',
+    readingMinutes: 2,
+    tags: ['hash'],
+    body: [{ type: 'paragraph', text: 'Hash body alpha.' }],
+  });
+  await service.publishContent(draft.id);
+
+  const firstRevision = await database.db.query.contentRevisions.findFirst();
+  assert.match(firstRevision?.contentHash ?? '', /^[0-9a-f]{64}$/);
+
+  // Republishing identical content yields the same hash.
+  await service.publishContent(draft.id);
+  const revisions = await database.db.query.contentRevisions.findMany();
+  assert.equal(revisions.length, 2);
+  assert.equal(revisions[1].contentHash, revisions[0].contentHash);
+
+  // Mutating the body yields a different hash.
+  await service.updateDraft(draft.id, {
+    body: [{ type: 'paragraph', text: 'Hash body beta.' }],
+  });
+  await service.publishContent(draft.id);
+  const afterMutation = await database.db.query.contentRevisions.findMany();
+  assert.equal(afterMutation.length, 3);
+  assert.notEqual(afterMutation[2].contentHash, revisions[0].contentHash);
+});
+
 test('publishing with a new slug records a canonical redirect from the old public path', async () => {
   const { service } = await createServiceFixture();
 
@@ -799,6 +832,7 @@ test('content service autosave retention keeps publish manual and restore revisi
     readingMinutes: 2,
     tagsJson: JSON.stringify(['manual']),
     reason: 'manual_save',
+    contentHash: 'c'.repeat(64),
     createdAt: '2026-07-03T12:00:00.000Z',
   });
   await database.db.insert(schema.contentRevisions).values({
@@ -813,6 +847,7 @@ test('content service autosave retention keeps publish manual and restore revisi
     readingMinutes: 2,
     tagsJson: JSON.stringify(['restore']),
     reason: 'restore',
+    contentHash: 'd'.repeat(64),
     createdAt: '2026-07-03T12:01:00.000Z',
   });
 

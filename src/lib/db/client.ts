@@ -82,6 +82,7 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
         reading_minutes INTEGER NOT NULL,
         tags_json TEXT NOT NULL,
         reason TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
       )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS content_revisions_content_revision_idx
@@ -365,6 +366,10 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
   await executeIgnoringDuplicateColumn(
     database,
     'ALTER TABLE media_assets ADD COLUMN owner_content_id TEXT',
+  );
+  await executeIgnoringDuplicateColumn(
+    database,
+    "ALTER TABLE content_revisions ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''",
   );
 
   await rebuildPublicTagIndex(database);
