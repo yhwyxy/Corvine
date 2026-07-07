@@ -264,3 +264,75 @@ test('media source asset defaults to private visibility and null owner content i
   assert.equal(row?.visibility, 'private');
   assert.equal(row?.ownerContentId, null);
 });
+
+// ── Signed access URLs ─────────────────────────────────────────────
+
+test('generateSignedAccessUrl produces a verifiable URL', async () => {
+  const { service } = await createMediaFixture();
+  const bytes = new TextEncoder().encode('sign-test');
+  const asset = await service.createSourceAsset({
+    filename: 'sign.png',
+    contentType: 'image/png',
+    body: bytes,
+  });
+
+  const url = service.generateSignedAccessUrl(asset.id, 'original', {
+    secret: 'test-secret-key-32-chars-long!!',
+    expiresIn: 3600,
+  });
+
+  assert.ok(url.startsWith('/media/signed/'));
+  const parts = url.replace('/media/signed/', '').split('.');
+  assert.equal(parts.length, 2); // token.signature
+});
+
+test('generateSignedAccessUrl throws when secret is empty', async () => {
+  const { service } = await createMediaFixture();
+  const bytes = new TextEncoder().encode('sign-test');
+  const asset = await service.createSourceAsset({
+    filename: 'sign.png',
+    contentType: 'image/png',
+    body: bytes,
+  });
+
+  assert.throws(
+    () => service.generateSignedAccessUrl(asset.id, 'original'),
+    (thrown: unknown) => thrown instanceof Error && thrown.message === 'MEDIA_SIGNING_SECRET is not configured',
+  );
+});
+
+test('verifySignedAccessToken returns null for tampered signature', async () => {
+  const { verifySignedAccessToken } = await import('./media-service.ts');
+  const result = verifySignedAccessToken(
+    'dGVzdA==',       // base64url("test")
+    'tampered-sig',
+    'test-secret-key-32-chars-long!!',
+  );
+  assert.equal(result, null);
+});
+
+test('verifySignedAccessToken returns null for expired token', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { verifySignedAccessToken } = await import('./media-service.ts');
+  const secret = 'test-secret-key-32-chars-long!!';
+  const expiresAt = Math.floor(Date.now() / 1000) - 10; // 10 秒前过期
+  const payload = `asset-1.original.${expiresAt}`;
+  const token = Buffer.from(payload).toString('base64url');
+  const signature = createHmac('sha256', secret).update(token).digest('base64url');
+
+  const result = verifySignedAccessToken(token, signature, secret);
+  assert.equal(result, null);
+});
+
+test('verifySignedAccessToken returns payload for valid token', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { verifySignedAccessToken } = await import('./media-service.ts');
+  const secret = 'test-secret-key-32-chars-long!!';
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600; // 1 小时后过期
+  const payload = `asset-1.original.${expiresAt}`;
+  const token = Buffer.from(payload).toString('base64url');
+  const signature = createHmac('sha256', secret).update(token).digest('base64url');
+
+  const result = verifySignedAccessToken(token, signature, secret);
+  assert.deepEqual(result, { assetId: 'asset-1', variantKey: 'original', expiresAt });
+});

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { ContentBlock } from '../content/types.ts';
 import type { ContentDatabase } from '../db/client.ts';
@@ -228,6 +229,23 @@ export function createMediaService(
 
       return row ? mediaVariantFromRow(row) : undefined;
     },
+
+    generateSignedAccessUrl(
+      assetId: string,
+      variantKey: string,
+      options?: { secret?: string; expiresIn?: number },
+    ): string {
+      const secret = options?.secret ?? process.env.MEDIA_SIGNING_SECRET;
+      if (!secret) {
+        throw new Error('MEDIA_SIGNING_SECRET is not configured');
+      }
+      const expiresIn = options?.expiresIn ?? 3600;
+      const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
+      const payload = `${assetId}.${variantKey}.${expiresAt}`;
+      const token = Buffer.from(payload).toString('base64url');
+      const signature = createHmac('sha256', secret).update(token).digest('base64url');
+      return `/media/signed/${token}.${signature}`;
+    },
   };
 
   async function createStoredVariant(input: {
@@ -394,6 +412,35 @@ function mediaAssetFromRow(row: typeof schema.mediaAssets.$inferSelect): MediaAs
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+export function verifySignedAccessToken(
+  token: string,
+  signature: string,
+  secret: string,
+): { assetId: string; variantKey: string; expiresAt: number } | null {
+  try {
+    const expectedSignature = createHmac('sha256', secret).update(token).digest('base64url');
+    if (signature !== expectedSignature) {
+      return null;
+    }
+    const payload = Buffer.from(token, 'base64url').toString('utf-8');
+    const parts = payload.split('.');
+    if (parts.length !== 3) {
+      return null;
+    }
+    const [assetId, variantKey, expiresAtStr] = parts;
+    const expiresAt = Number(expiresAtStr);
+    if (!assetId || !variantKey || !Number.isFinite(expiresAt)) {
+      return null;
+    }
+    if (expiresAt < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return { assetId, variantKey, expiresAt };
+  } catch {
+    return null;
+  }
 }
 
 function mediaVariantFromRow(row: typeof schema.mediaVariants.$inferSelect): MediaVariant {

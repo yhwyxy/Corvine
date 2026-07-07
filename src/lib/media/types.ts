@@ -47,3 +47,8 @@ export interface CreatePublicVariantInput {
   width?: number;
   height?: number;
 }
+
+export interface SignedAccessUrlOptions {
+  secret: string;
+  expiresIn?: number; // 默认 3600 秒
+}
