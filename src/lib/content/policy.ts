@@ -8,6 +8,22 @@ import type {
 
 export type ContentViewer = 'anonymous' | 'admin';
 
+export interface EditContentInput {
+  user?: 'admin' | 'anonymous';
+  content: {
+    status: 'draft' | 'published' | 'revoked' | 'archived';
+    publishedRevisionId?: string;
+  };
+}
+
+export function canEditContent({ user }: EditContentInput): boolean {
+  return user === 'admin';
+}
+
+export function canPublishContent({ user }: EditContentInput): boolean {
+  return user === 'admin';
+}
+
 export interface MediaAccessSubject {
   kind: 'source' | 'variant';
   isPublic?: boolean;

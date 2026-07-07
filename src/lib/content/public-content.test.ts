@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  canEditContent,
   canIndexContent,
+  canPublishContent,
   canViewContent,
   getContentByTypeAndSlug,
   getListedContent,
@@ -173,4 +175,32 @@ test('public content entrypoints stay free of admin editor bundles', () => {
       assert.doesNotMatch(source, pattern, `${path} should not reference ${pattern}`);
     }
   }
+});
+
+test('canEditContent allows admin regardless of content status', () => {
+  assert.equal(canEditContent({ user: 'admin', content: { status: 'draft' } }), true);
+  assert.equal(canEditContent({ user: 'admin', content: { status: 'published' } }), true);
+  assert.equal(canEditContent({ user: 'admin', content: { status: 'revoked' } }), true);
+});
+
+test('canEditContent denies anonymous', () => {
+  assert.equal(canEditContent({ user: 'anonymous', content: { status: 'draft' } }), false);
+  assert.equal(canEditContent({ user: 'anonymous', content: { status: 'published' } }), false);
+});
+
+test('canEditContent denies when user omitted', () => {
+  assert.equal(canEditContent({ content: { status: 'draft' } }), false);
+});
+
+test('canPublishContent allows admin', () => {
+  assert.equal(canPublishContent({ user: 'admin', content: { status: 'draft' } }), true);
+  assert.equal(canPublishContent({ user: 'admin', content: { status: 'published' } }), true);
+});
+
+test('canPublishContent denies anonymous', () => {
+  assert.equal(canPublishContent({ user: 'anonymous', content: { status: 'draft' } }), false);
+});
+
+test('canPublishContent denies when user omitted', () => {
+  assert.equal(canPublishContent({ content: { status: 'draft' } }), false);
 });

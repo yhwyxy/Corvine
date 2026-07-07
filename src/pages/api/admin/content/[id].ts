@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { createContentService } from '../../../../lib/content/content-service.ts';
+import { canEditContent } from '../../../../lib/content/policy.ts';
 import { requireAdminSession } from '../../../../lib/auth/require-admin.ts';
 import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts';
 import { getContentDatabase } from '../../../../lib/db/runtime.ts';
@@ -29,6 +30,15 @@ export const PATCH: APIRoute = async ({ cookies, params, request }) => {
   }
 
   const service = createContentService(await getContentDatabase());
+  const existing = await service.getContent(params.id);
+
+  if (!existing || !canEditContent({ user: 'admin', content: existing })) {
+    return Response.json({ error: 'Not authorized' }, {
+      status: 403,
+      headers: privateCacheHeaders(),
+    });
+  }
+
   const payload = await request.json();
   const content = payload.reason === 'autosave'
     ? await service.autosaveDraft(params.id, payload)

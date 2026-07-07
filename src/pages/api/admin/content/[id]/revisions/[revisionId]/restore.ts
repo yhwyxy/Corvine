@@ -3,6 +3,7 @@ import { createAuditLogService, getAuditRequestContext } from '../../../../../..
 import { requireAdminSession } from '../../../../../../../lib/auth/require-admin.ts';
 import { requireSameOriginRequest } from '../../../../../../../lib/auth/request-guard.ts';
 import { createContentService } from '../../../../../../../lib/content/content-service.ts';
+import { canEditContent } from '../../../../../../../lib/content/policy.ts';
 import { getContentDatabase } from '../../../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../../../lib/http/cache.ts';
 
@@ -30,6 +31,14 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
 
   const database = await getContentDatabase();
   const service = createContentService(database);
+  const existing = await service.getContent(params.id);
+
+  if (!existing || !canEditContent({ user: 'admin', content: existing })) {
+    return Response.json({ error: 'Not authorized' }, {
+      status: 403,
+      headers: privateCacheHeaders(),
+    });
+  }
 
   try {
     const content = await service.restoreRevision(params.id, params.revisionId);

@@ -94,6 +94,13 @@ export function createContentService(
   const autosaveRevisionLimit = options.autosaveRevisionLimit ?? 5;
 
   return {
+    async getContent(id: string): Promise<ContentItem | undefined> {
+      const row = await database.db.query.contentItems.findFirst({
+        where: eq(schema.contentItems.id, id),
+      });
+      return row ? contentItemFromRow(row) : undefined;
+    },
+
     async listAdminContent(): Promise<ContentItem[]> {
       const rows = await database.db
         .select()
