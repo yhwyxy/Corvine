@@ -181,3 +181,17 @@ Phase 8 收口要求最终提交前以及合并回 `main` 后运行：
 - content_revisions content_meta_json / toc_json / public_meta_json（S3 功能扩展）
 - content_shares.pin_order（S5 排序功能）
 - media_assets.visibility 读侧访问拦截（归 media-access-policy 计划）
+
+## 剩余偏差修复（2026-07-07）
+
+针对 design.md vs 实现的最后 3 项偏差完成修复：
+
+- §7.3 canEditContent / canPublishContent 守卫函数：抽取为 policy.ts 纯策略函数，
+  4 个 API 路由调用点已接入（[id].ts, publish.ts, archive.ts, restore.ts）
+- §12.2 CSRF 保护：登记为有意取舍（Origin + Sec-Fetch-Site 校验替代 CSRF token），
+  design.md §12.2 添加实现说明，§6.4 取舍表新增行
+- §13.1 私有媒体签名 URL：实现 HMAC 签名 URL（generateSignedAccessUrl +
+  verifySignedAccessToken），新增 /media/signed/[token].[signature] 路由
+
+验证: npm run check 0 errors; npm test 290/291 (唯一失败为既有 #15);
+npm run build 通过。

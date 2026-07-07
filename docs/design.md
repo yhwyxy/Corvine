@@ -427,6 +427,7 @@ CREATE TABLE content_revisions (
 | content_revisions 快照字段 | content_meta_json / toc_json / public_meta_json | 暂未实现 | TOC 渲染、OG 快照功能未上线；content_hash 已补（见下） |
 | knowledge_nodes.node_slug | UNIQUE | slug 允许重复（无约束） | 公开路由锚定 content_items.slug（已 UNIQUE(type,slug)），node slug 不作公开身份；如需唯一性后续单独评估 |
 | CSRF 防护 | CSRF token for mutations | Origin + Sec-Fetch-Site 头校验 | 浏览器原生头不可伪造，等效安全，无 token 管理开销 |
+| 私有媒体访问 | 短期签名 URL | HMAC 签名 URL + 鉴权代理并存 | 签名用于外部分享，代理用于 admin 浏览 |
 
 ### 字段命名映射
 
