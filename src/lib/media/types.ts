@@ -1,3 +1,5 @@
+export type MediaVisibility = 'private' | 'public';
+
 export interface MediaAsset {
   id: string;
   sourceObjectKey: string;
@@ -8,6 +10,8 @@ export interface MediaAsset {
   width?: number;
   height?: number;
   altText?: string;
+  visibility: MediaVisibility;
+  ownerContentId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -33,6 +37,8 @@ export interface CreateSourceAssetInput {
   width?: number;
   height?: number;
   altText?: string;
+  visibility?: MediaVisibility;
+  ownerContentId?: string;
 }
 
 export interface CreatePublicVariantInput {

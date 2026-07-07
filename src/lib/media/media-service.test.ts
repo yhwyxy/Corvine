@@ -241,3 +241,26 @@ test('media service skips variant generation for non-image uploads', async () =>
   assert.deepEqual(processor.calls, []);
   assert.equal(storage.writes.length, 1);
 });
+
+test('media source asset defaults to private visibility and null owner content id (S4)', async () => {
+  const { database, service } = await createMediaFixture();
+  const bytes = new TextEncoder().encode('alignment-source-bytes');
+
+  const asset = await service.createSourceAsset({
+    filename: 'alignment.png',
+    contentType: 'image/png',
+    body: bytes,
+  });
+
+  // Per design.md §13 media_assets carries visibility (default 'private') and
+  // owner_content_id (nullable, links embedded source to owning content item).
+  assert.equal(asset.visibility, 'private');
+  assert.equal(asset.ownerContentId, undefined);
+
+  const row = await database.db.query.mediaAssets.findFirst({
+    where: eq(schema.mediaAssets.id, asset.id),
+  });
+
+  assert.equal(row?.visibility, 'private');
+  assert.equal(row?.ownerContentId, null);
+});

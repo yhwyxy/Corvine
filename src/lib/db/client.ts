@@ -358,6 +358,14 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
     database,
     "ALTER TABLE content_shares ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
   );
+  await executeIgnoringDuplicateColumn(
+    database,
+    "ALTER TABLE media_assets ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'",
+  );
+  await executeIgnoringDuplicateColumn(
+    database,
+    'ALTER TABLE media_assets ADD COLUMN owner_content_id TEXT',
+  );
 
   await rebuildPublicTagIndex(database);
 }

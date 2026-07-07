@@ -15,6 +15,8 @@ test('admin media rows expose compact metadata and preview actions', () => {
       width: 1200,
       height: 800,
       altText: 'Cover image',
+      visibility: 'private',
+      ownerContentId: undefined,
       createdAt: '2026-07-04T15:00:00.000Z',
       updatedAt: '2026-07-04T15:00:00.000Z',
     },

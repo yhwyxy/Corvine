@@ -559,6 +559,8 @@ function mediaAssetRowFromManifest(
     width: null,
     height: null,
     altText: null,
+    visibility: 'private',
+    ownerContentId: null,
     createdAt: timestamp,
     updatedAt: timestamp,
   };

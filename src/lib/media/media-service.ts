@@ -15,6 +15,7 @@ import type {
   CreateSourceAssetInput,
   MediaAsset,
   MediaVariant,
+  MediaVisibility,
 } from './types.ts';
 import {
   createMediaVariantPublicPath,
@@ -131,6 +132,8 @@ export function createMediaService(
         width: input.width ?? null,
         height: input.height ?? null,
         altText: input.altText ?? null,
+        visibility: input.visibility ?? 'private',
+        ownerContentId: input.ownerContentId ?? null,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
@@ -166,7 +169,9 @@ export function createMediaService(
         width: row.width ?? null,
         height: row.height ?? null,
         altText: row.altText ?? null,
-      });
+        visibility: row.visibility,
+        ownerContentId: row.ownerContentId,
+      } as typeof schema.mediaAssets.$inferSelect);
     },
 
     async createPublicVariant(input: CreatePublicVariantInput): Promise<MediaVariant> {
@@ -384,6 +389,8 @@ function mediaAssetFromRow(row: typeof schema.mediaAssets.$inferSelect): MediaAs
     width: row.width ?? undefined,
     height: row.height ?? undefined,
     altText: row.altText ?? undefined,
+    visibility: row.visibility as MediaVisibility,
+    ownerContentId: row.ownerContentId ?? undefined,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

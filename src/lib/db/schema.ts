@@ -180,6 +180,8 @@ export const mediaAssets = sqliteTable('media_assets', {
   altText: text('alt_text'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+  visibility: text('visibility').notNull().default('private'),
+  ownerContentId: text('owner_content_id'),
 });
 
 export const mediaVariants = sqliteTable('media_variants', {
