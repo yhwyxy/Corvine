@@ -54,7 +54,7 @@ async function createVariantFixture() {
   return { database, service, storage };
 }
 
-test('media service creates public variants without exposing the private source key', async () => {
+test('media service creates public variants without exposing the private source asset', async () => {
   const { database, service, storage } = await createVariantFixture();
   const source = await service.createSourceAsset({
     filename: 'cover.png',
@@ -73,6 +73,8 @@ test('media service creates public variants without exposing the private source 
 
   assert.equal(variant.assetId, source.id);
   assert.equal(variant.variantKey, 'article-1200w');
+  assert.equal(source.visibility, 'private');
+  assert.equal(variant.isPublic, true);
   assert.equal(variant.objectKey, `public/media/variants/${source.id}/article-1200w.png`);
   assert.equal(variant.publicPath, `/media/${source.id}/article-1200w`);
   assert.notEqual(variant.objectKey, source.sourceObjectKey);

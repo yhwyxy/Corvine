@@ -487,6 +487,8 @@ CREATE TABLE content_shares (
 
 - public + listed：出现在公开首页、RSS、搜索、sitemap。
 - unlisted + enabled share：通过 `/p/:shareCode` 访问。
+- published + private 创建分享时，系统必须在同一写入动作中转为 `visibility='unlisted', listed=0`，避免返回不可访问的分享链接。
+- public 内容可以创建普通分享链接，但密码、过期时间只约束分享入口，不会让 canonical public URL 变私有；需要受控访问时应先转为 unlisted。
 - password share：必须校验密码，不做公共缓存。
 - revoked/expired：返回 404 或统一不可访问，不暴露内容是否存在。
 
@@ -1083,7 +1085,7 @@ CREATE TABLE media_assets (
   created_at        INTEGER NOT NULL
 );
 
-> **实现说明**：代码中 `media_assets` 表字段命名采用 camelCase 惯例——`mime_type` → `contentType`、`size` → `byteSize`、`original_sha256` → `sha256`；时间字段使用 `created_at` + `updated_at`（设计仅 `created_at`）。`visibility`（default 'private'）和 `owner_content_id`（nullable）已于 v2.4 对齐补齐。公开变体生成仅在 source asset 的 visibility 为 public 时允许；owner_content_id 用于追溯 embedded media 所属 content item。
+> **实现说明**：代码中 `media_assets` 表字段命名采用 camelCase 惯例——`mime_type` → `contentType`、`size` → `byteSize`、`original_sha256` → `sha256`；时间字段使用 `created_at` + `updated_at`（设计仅 `created_at`）。`visibility`（default 'private'）和 `owner_content_id`（nullable）已于 v2.4 对齐补齐。source asset 默认且长期保持 private；公开门禁由 `media_variants.is_public` 控制，只有发布快照正文引用到的变体会被标记公开。`owner_content_id` 用于追溯 embedded media 所属 content item。
 
 CREATE TABLE media_variants (
   id            TEXT PRIMARY KEY,
@@ -1113,6 +1115,7 @@ media_variants = 公开渲染所需的派生资源
 - `source_object_key` 必须由系统生成，不能只依赖用户上传的原始文件名。
 - 私有预览使用短期签名 URL 或鉴权代理。
 - 内容发布为 public 时，为关联媒体生成或标记公开变体。
+- 原始 source asset 不需要转为 public；公开页面只依赖发布流程放行的 variant。
 - 公开页面只引用公开变体 URL，不直接暴露私有源文件。
 - 内容撤回私有时，公开变体需要失效、删除或转为不可访问。
 - 第一版可以不做完整 authenticated media proxy，但私有预览必须使用短期 signed URL 或后端鉴权转发；公开页面仍只能引用公开变体，不能直连私有源文件。

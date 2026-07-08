@@ -78,7 +78,46 @@ export function createContentShareService(
         updatedAt: timestamp,
       } satisfies typeof schema.contentShares.$inferInsert;
 
-      await database.db.insert(schema.contentShares).values(share);
+      await database.client.batch([
+        ...(content.visibility === 'private'
+          ? [
+              {
+                sql: `UPDATE content_items
+                  SET visibility = 'unlisted', listed = 0, updated_at = ?
+                  WHERE id = ? AND status = 'published' AND visibility = 'private'`,
+                args: [timestamp, contentId],
+              },
+            ]
+          : []),
+        {
+          sql: `INSERT INTO content_shares (
+            id,
+            content_id,
+            share_code,
+            enabled,
+            listed,
+            password_protected,
+            password_hash,
+            expires_at,
+            revoked_at,
+            created_at,
+            updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            share.id,
+            share.contentId,
+            share.shareCode,
+            share.enabled ? 1 : 0,
+            share.listed ? 1 : 0,
+            share.passwordProtected ? 1 : 0,
+            share.passwordHash ?? null,
+            share.expiresAt ?? null,
+            share.revokedAt ?? null,
+            share.createdAt,
+            share.updatedAt,
+          ],
+        },
+      ], 'write');
       const path = getSharePath(share.shareCode);
       const cacheTags = shareInvalidationCacheTags(contentId, share.shareCode);
       await cacheInvalidationEvents.recordEvent({

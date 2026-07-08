@@ -104,6 +104,37 @@ test('share service creates active unlisted share codes and resolves content thr
   assert.equal(access?.content.visibility, 'unlisted');
 });
 
+test('share service turns published private content into unlisted share content', async () => {
+  const fixture = await createShareFixture();
+  const draft = await fixture.contentService.createDraft({
+    type: 'post',
+    slug: 'private-but-shareable',
+    title: 'Private but shareable',
+    excerpt: 'Private published content should become unlisted when shared.',
+    readingMinutes: 2,
+    tags: ['share'],
+    body: [{ type: 'paragraph', text: 'Shareable body.' }],
+  });
+  await fixture.contentService.publishContent(draft.id);
+  await fixture.database.db
+    .update(schema.contentItems)
+    .set({ visibility: 'private', listed: false })
+    .where(eq(schema.contentItems.id, draft.id));
+
+  const share = await fixture.shareService.createShare(draft.id);
+  const access = await fixture.shareService.verifyShareAccess({
+    shareCode: share.shareCode,
+  });
+  const row = await fixture.database.db.query.contentItems.findFirst({
+    where: eq(schema.contentItems.id, draft.id),
+  });
+
+  assert.equal(row?.visibility, 'unlisted');
+  assert.equal(row?.listed, false);
+  assert.equal(access?.content.id, draft.id);
+  assert.equal(access?.content.visibility, 'unlisted');
+});
+
 test('share service stores password hashes and requires the correct password', async () => {
   const fixture = await createShareFixture();
   const contentId = await createPublishedUnlistedContent(fixture);

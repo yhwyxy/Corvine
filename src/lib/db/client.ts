@@ -349,15 +349,15 @@ export async function migrateContentDatabase(database: ContentDatabase): Promise
   );
   await executeIgnoringDuplicateColumn(
     database,
-    "ALTER TABLE content_items ADD COLUMN created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+    "ALTER TABLE content_items ADD COLUMN created_at TEXT NOT NULL DEFAULT ''",
   );
   await executeIgnoringDuplicateColumn(
     database,
-    "ALTER TABLE content_shares ADD COLUMN created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+    "ALTER TABLE content_shares ADD COLUMN created_at TEXT NOT NULL DEFAULT ''",
   );
   await executeIgnoringDuplicateColumn(
     database,
-    "ALTER TABLE content_shares ADD COLUMN updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+    "ALTER TABLE content_shares ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
   );
   await executeIgnoringDuplicateColumn(
     database,
