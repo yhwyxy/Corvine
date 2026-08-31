@@ -36,7 +36,7 @@ async function createDiagnosticsFixture(): Promise<DiagnosticsFixture> {
   await migrateContentDatabase(database);
 
   const auth = createAdminAuth(database, {
-    now: () => new Date('2026-07-05T08:00:00.000Z'),
+    now: () => new Date('2099-01-01T00:00:00.000Z'),
   });
   await auth.bootstrapAdmin({
     email: 'admin@corvine.app',
