@@ -20,6 +20,19 @@ npm run build
 npm run astro -- dev --background
 ```
 
+生产构建和启动：
+
+```bash
+npm ci
+npm run build
+npm start
+```
+
+仓库提供了 `deploy/systemd/corvine.service`、
+`deploy/systemd/corvine-worker.service` 和 `deploy/caddy/Caddyfile.example` 样例。
+生产部署时应让 Node 只监听 `127.0.0.1:4321`，由 Caddy/Nginx 负责 HTTPS 和公网入口；
+Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
+
 生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
