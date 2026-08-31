@@ -1,4 +1,4 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, lte } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { hashPassword, verifyPassword } from './password.ts';
@@ -124,6 +124,35 @@ export function createAdminAuth(
           role: 'admin' as const,
         },
       };
+    },
+
+    async revokeSession(token: string): Promise<boolean> {
+      const tokenHash = await sha256(token);
+      const deleted = await database.db
+        .delete(schema.sessions)
+        .where(eq(schema.sessions.tokenHash, tokenHash))
+        .returning({ id: schema.sessions.id });
+      return deleted.length > 0;
+    },
+
+    async revokeAllSessions(userId: string): Promise<number> {
+      const deleted = await database.db
+        .delete(schema.sessions)
+        .where(eq(schema.sessions.userId, userId))
+        .returning({ id: schema.sessions.id });
+      return deleted.length;
+    },
+
+    async cleanupExpiredSessions(limit = 100): Promise<number> {
+      const expired = await database.db.query.sessions.findMany({
+        where: lte(schema.sessions.expiresAt, now().toISOString()),
+        columns: { id: true },
+        limit,
+      });
+      for (const session of expired) {
+        await database.db.delete(schema.sessions).where(eq(schema.sessions.id, session.id));
+      }
+      return expired.length;
     },
   };
 }

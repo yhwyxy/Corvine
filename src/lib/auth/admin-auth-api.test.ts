@@ -148,3 +148,32 @@ test('admin login API records success and failure audit logs', async () => {
     ],
   );
 });
+
+test('admin logout API revokes the current session and clears its cookie', async () => {
+  const fixture = await createAuthApiFixture();
+  const auth = createAdminAuth(fixture.database, {
+    now: () => new Date('2026-07-04T16:00:00.000Z'),
+  });
+  const login = await auth.login({ email: fixture.email, password: fixture.password });
+  assert.ok(login);
+  const deleted: string[] = [];
+  const route = await import('../../pages/api/admin/logout.ts');
+  const response = await route.POST({
+    cookies: {
+      get() {
+        return { value: login.token };
+      },
+      delete(name: string) {
+        deleted.push(name);
+      },
+    },
+    request: new Request('http://localhost/api/admin/logout', {
+      method: 'POST',
+      headers: { Origin: 'http://localhost' },
+    }),
+  } as never);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(deleted, ['corvine_session']);
+  assert.equal(await auth.getSession(login.token), undefined);
+});
