@@ -27,6 +27,9 @@ export default defineConfig({
   },
 
   vite: {
+    define: {
+      __CORVINE_SITE_URL__: JSON.stringify(siteOrigin.origin),
+    },
     plugins: [tailwindcss()]
   }
 });

@@ -23,10 +23,17 @@ npm run astro -- dev --background
 生产构建和启动：
 
 ```bash
+set -a
+. /etc/corvine/corvine.env
+set +a
 npm ci
 npm run build
 npm start
 ```
+
+必须在构建前加载与 systemd 相同的环境文件。`CORVINE_SITE_URL` 会编译进服务端产物，确保
+canonical URL、RSS 和 sitemap 使用同一来源；修改域名或 `CORVINE_MAX_REQUEST_BODY_BYTES`
+后需要重新执行构建，再重启 Web 与 worker 服务。
 
 仓库提供了 `deploy/systemd/corvine.service`、
 `deploy/systemd/corvine-worker.service` 和 `deploy/caddy/Caddyfile.example` 样例。
@@ -50,7 +57,7 @@ Caddy 样例会在 12 MB 处拒绝请求体，Astro Node adapter 通过构建期
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
 
 通过 `CORVINE_SITE_URL` 配置公网域名（用于 canonical URL、RSS 和 sitemap）；未配置时本地默认
-使用 `https://corvine.app`。
+使用 `https://corvine.app`。运行时修改该变量不会改变已有构建中的公开 URL，必须重新构建。
 
 配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 

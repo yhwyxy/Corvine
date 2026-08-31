@@ -8,6 +8,16 @@ import {
   migrateContentDatabase,
 } from '../db/client.ts';
 import { createContentService } from './content-service.ts';
+import { resolveCompiledSiteUrl } from './feed.ts';
+
+test('compiled site URL takes precedence over a different runtime environment', () => {
+  assert.equal(
+    resolveCompiledSiteUrl('https://build.example.test', {
+      CORVINE_SITE_URL: 'https://runtime.example.test',
+    }),
+    'https://build.example.test',
+  );
+});
 
 async function createFeedFixture() {
   const dataDir = await mkdtemp(join(tmpdir(), 'corvine-feed-api-'));
