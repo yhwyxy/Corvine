@@ -6,7 +6,7 @@ import { createContentExportService } from '../../../lib/content/export-service.
 import { getContentDatabase } from '../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../lib/http/cache.ts';
 
-export const GET: APIRoute = async ({ cookies, request }) => {
+export const GET: APIRoute = async ({ clientAddress, cookies, request }) => {
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -42,7 +42,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
       contentCount: siteBackup.jsonBackup.content.contentItems.length,
       mediaCount: siteBackup.mediaManifest.content.assets.length,
     },
-    ...getAuditRequestContext(request),
+    ...getAuditRequestContext(request, clientAddress),
   });
 
   if (format === 'json') {

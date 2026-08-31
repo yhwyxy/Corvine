@@ -6,7 +6,7 @@ import { createContentShareService } from '../../../../../lib/content/share-serv
 import { getContentDatabase } from '../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../lib/http/cache.ts';
 
-export const POST: APIRoute = async ({ cookies, params, request }) => {
+export const POST: APIRoute = async ({ clientAddress, cookies, params, request }) => {
   const forbidden = requireSameOriginRequest(request);
 
   if (forbidden) {
@@ -48,7 +48,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     entityType: 'share',
     entityId: share.shareCode,
     metadata: { contentId: share.contentId },
-    ...getAuditRequestContext(request),
+    ...getAuditRequestContext(request, clientAddress),
   });
 
   if (isFormRequest(request)) {

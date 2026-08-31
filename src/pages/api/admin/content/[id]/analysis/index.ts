@@ -40,7 +40,7 @@ export const GET: APIRoute = async ({ cookies, params }) => {
   });
 };
 
-export const POST: APIRoute = async ({ cookies, params, request }) => {
+export const POST: APIRoute = async ({ clientAddress, cookies, params, request }) => {
   const forbidden = requireSameOriginRequest(request);
 
   if (forbidden) {
@@ -87,6 +87,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     kind: body.kind,
     session,
     request,
+    clientAddress,
   });
 
   return Response.json({
