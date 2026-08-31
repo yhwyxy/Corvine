@@ -32,6 +32,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   const database = await getContentDatabase();
   const auth = createAdminAuth(database);
+  await auth.cleanupExpiredSessions();
   const login = await auth.login({ email, password });
 
   if (!login) {
