@@ -13,6 +13,8 @@ class FakeMediaStorage implements MediaStorage {
   readonly writes: Array<{ key: string; body: Uint8Array; contentType: string }> = [];
   readonly objects = new Map<string, Uint8Array>();
 
+  async checkHealth(): Promise<void> {}
+
   async putObject(input: {
     key: string;
     body: Uint8Array;

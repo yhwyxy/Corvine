@@ -9,6 +9,7 @@ export interface S3MediaStorageOptions {
   secretAccessKey: string;
   now?: () => Date;
   fetch?: (request: Request) => Promise<Response>;
+  healthTimeoutMs?: number;
 }
 
 export function createS3MediaStorage(options: S3MediaStorageOptions): MediaStorage {
@@ -16,6 +17,24 @@ export function createS3MediaStorage(options: S3MediaStorageOptions): MediaStora
   const now = options.now ?? (() => new Date());
 
   return {
+    async checkHealth(): Promise<void> {
+      const request = createSignedRequest({
+        endpoint: options.endpoint,
+        bucket: options.bucket,
+        region: options.region,
+        accessKeyId: options.accessKeyId,
+        secretAccessKey: options.secretAccessKey,
+        method: 'HEAD',
+        now: now(),
+        signal: AbortSignal.timeout(options.healthTimeoutMs ?? 3000),
+      });
+      const response = await fetcher(request);
+
+      if (!response.ok) {
+        throw new Error(`S3 health check failed with status ${response.status}`);
+      }
+    },
+
     async putObject(input: PutMediaObjectInput): Promise<void> {
       const body = toArrayBuffer(input.body);
       const request = createSignedRequest({
@@ -65,17 +84,19 @@ export function createS3MediaStorage(options: S3MediaStorageOptions): MediaStora
   };
 }
 
-interface CreateSignedRequestInput extends Omit<S3MediaStorageOptions, 'fetch' | 'now'> {
-  method: 'DELETE' | 'GET' | 'PUT';
-  key: string;
+interface CreateSignedRequestInput extends Omit<S3MediaStorageOptions, 'fetch' | 'now' | 'healthTimeoutMs'> {
+  method: 'DELETE' | 'GET' | 'HEAD' | 'PUT';
+  key?: string;
   now: Date;
   body?: ArrayBuffer;
   contentType?: string;
+  signal?: AbortSignal;
 }
 
 function createSignedRequest(input: CreateSignedRequestInput): Request {
   const endpoint = input.endpoint.replace(/\/+$/, '');
-  const url = new URL(`${endpoint}/${encodePathSegment(input.bucket)}/${encodeObjectKey(input.key)}`);
+  const bucketUrl = `${endpoint}/${encodePathSegment(input.bucket)}`;
+  const url = new URL(input.key ? `${bucketUrl}/${encodeObjectKey(input.key)}` : bucketUrl);
   const amzDate = formatAmzDate(input.now);
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = sha256Hex(input.body ? new Uint8Array(input.body) : new Uint8Array());
@@ -120,6 +141,7 @@ function createSignedRequest(input: CreateSignedRequestInput): Request {
     method: input.method,
     headers,
     body: input.body,
+    signal: input.signal,
   });
 }
 

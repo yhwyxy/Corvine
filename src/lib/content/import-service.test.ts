@@ -16,6 +16,8 @@ import { createContentImportService } from './import-service.ts';
 class MemoryRestoreStorage implements MediaStorage {
   readonly objects = new Map<string, Uint8Array>();
 
+  async checkHealth(): Promise<void> {}
+
   async putObject(input: PutMediaObjectInput): Promise<void> {
     this.objects.set(input.key, input.body);
   }

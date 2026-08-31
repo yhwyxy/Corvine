@@ -1,5 +1,5 @@
-import { collectRuntimeConfigIssues } from '../config/runtime.ts';
 import { getContentDatabase } from '../db/runtime.ts';
+import { getMediaStorage } from '../media/runtime.ts';
 
 export interface ReadinessChecks {
   database: boolean;
@@ -13,7 +13,7 @@ export interface ReadinessResult {
 
 export interface ReadinessDependencies {
   database: () => Promise<void>;
-  media: () => boolean;
+  media: () => Promise<void>;
 }
 
 export function liveHealthResponse(): Response {
@@ -31,7 +31,13 @@ export async function checkReadiness(
     database = false;
   }
 
-  const media = dependencies.media();
+  let media = true;
+
+  try {
+    await dependencies.media();
+  } catch {
+    media = false;
+  }
 
   return {
     status: database && media ? 'ok' : 'not_ready',
@@ -53,7 +59,9 @@ function runtimeReadinessDependencies(): ReadinessDependencies {
       const database = await getContentDatabase();
       await database.client.execute('SELECT 1');
     },
-    media: () => collectRuntimeConfigIssues(process.env, ['media']).length === 0,
+    media: async () => {
+      await getMediaStorage().checkHealth();
+    },
   };
 }
 
