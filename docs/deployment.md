@@ -40,6 +40,11 @@ Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，
 并仅在 HTTPS 请求上添加 HSTS；Caddy 样例也在 TLS 边界添加 HSTS 作为双层保护。
 
+Caddy 样例会在 12 MB 处拒绝请求体，Astro Node adapter 通过构建期变量
+`CORVINE_MAX_REQUEST_BODY_BYTES` 使用相同的 12 MiB 默认上限。业务层的
+`CORVINE_MAX_UPLOAD_BYTES` 默认 10 MiB，必须小于请求体上限，以保留 multipart 元数据开销。
+修改请求体上限后必须重新构建应用。
+
 生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。

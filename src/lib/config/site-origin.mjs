@@ -1,4 +1,5 @@
 const defaultSiteUrl = 'https://corvine.app';
+const defaultRequestBodyLimit = 12 * 1024 * 1024;
 
 /**
  * @param {Record<string, string | undefined>} [env]
@@ -38,4 +39,27 @@ export function createAllowedDomain(origin) {
     hostname: origin.hostname,
     ...(origin.port ? { port: origin.port } : {}),
   };
+}
+
+/**
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {number}
+ */
+export function resolveRequestBodyLimit(env = process.env) {
+  const value = env.CORVINE_MAX_REQUEST_BODY_BYTES;
+
+  if (value === undefined) {
+    return defaultRequestBodyLimit;
+  }
+
+  if (!/^\d+$/.test(value)) {
+    throw new Error('CORVINE_MAX_REQUEST_BODY_BYTES must be a positive integer');
+  }
+
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error('CORVINE_MAX_REQUEST_BODY_BYTES must be a positive safe integer');
+  }
+
+  return parsed;
 }

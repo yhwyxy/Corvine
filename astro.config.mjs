@@ -5,7 +5,11 @@ import node from '@astrojs/node';
 import react from '@astrojs/react';
 
 import tailwindcss from '@tailwindcss/vite';
-import { createAllowedDomain, resolveSiteOrigin } from './src/lib/config/site-origin.mjs';
+import {
+  createAllowedDomain,
+  resolveRequestBodyLimit,
+  resolveSiteOrigin,
+} from './src/lib/config/site-origin.mjs';
 
 const siteOrigin = resolveSiteOrigin(process.env);
 
@@ -14,7 +18,8 @@ export default defineConfig({
   site: siteOrigin.origin,
   output: 'server',
   adapter: node({
-    mode: 'standalone'
+    mode: 'standalone',
+    bodySizeLimit: resolveRequestBodyLimit(process.env),
   }),
   integrations: [react()],
   security: {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createAllowedDomain,
+  resolveRequestBodyLimit,
   resolveSiteOrigin,
 } from './site-origin.mjs';
 
@@ -35,6 +36,23 @@ test('site origin rejects credentials, unsupported protocols, queries, and fragm
     assert.throws(
       () => resolveSiteOrigin({ CORVINE_SITE_URL: value }),
       /CORVINE_SITE_URL/,
+    );
+  }
+});
+
+test('request body limit defaults to 12 MiB and accepts an explicit byte limit', () => {
+  assert.equal(resolveRequestBodyLimit({}), 12 * 1024 * 1024);
+  assert.equal(
+    resolveRequestBodyLimit({ CORVINE_MAX_REQUEST_BODY_BYTES: '20971520' }),
+    20 * 1024 * 1024,
+  );
+});
+
+test('request body limit rejects invalid build-time values', () => {
+  for (const value of ['0', '-1', '12MB', '1.5', '9007199254740992']) {
+    assert.throws(
+      () => resolveRequestBodyLimit({ CORVINE_MAX_REQUEST_BODY_BYTES: value }),
+      /CORVINE_MAX_REQUEST_BODY_BYTES/,
     );
   }
 });

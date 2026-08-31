@@ -1,6 +1,9 @@
 corvine.example.com {
     encode gzip zstd
     header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    request_body {
+        max_size 12MB
+    }
 
     reverse_proxy 127.0.0.1:4321 {
         # Caddy replaces these values before forwarding them to Corvine.

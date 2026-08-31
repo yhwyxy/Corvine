@@ -13,6 +13,7 @@ import {
   type ContentDatabase,
 } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import { resetContentDatabaseForTesting } from '../db/runtime.ts';
 import { createLocalMediaStorage } from './local-storage.ts';
 
 interface MediaApiFixture {
@@ -227,6 +228,29 @@ test('admin media API uploads a private source file and lists media assets', asy
       },
     },
   );
+});
+
+test('admin media API rejects an oversized file before creating metadata', async () => {
+  const fixture = await createMediaApiFixture();
+  resetContentDatabaseForTesting();
+  process.env.CORVINE_MAX_UPLOAD_BYTES = '4';
+  const route = await import('../../pages/api/admin/media/index.ts');
+  const form = new FormData();
+  form.set('file', new Blob(['12345'], { type: 'text/plain' }), 'oversized.txt');
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request: new Request('http://localhost/api/admin/media', {
+      method: 'POST',
+      body: form,
+    }),
+  } as never);
+  const assets = await fixture.database.db.select().from(schema.mediaAssets);
+
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { error: 'upload_too_large' });
+  assert.deepEqual(assets, []);
+  delete process.env.CORVINE_MAX_UPLOAD_BYTES;
 });
 
 test('admin media source API rejects unauthenticated source downloads', async () => {
