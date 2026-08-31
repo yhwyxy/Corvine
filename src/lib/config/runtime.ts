@@ -35,6 +35,12 @@ export function resolveRuntimeMode(env: Record<string, string | undefined> = pro
     : 'local';
 }
 
+export function shouldAutoSeedContent(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return resolveRuntimeMode(env) === 'local';
+}
+
 export function collectRuntimeConfigIssues(
   env: Record<string, string | undefined> = process.env,
   scopes: RuntimeConfigScope[] = ['database', 'admin', 'media'],
