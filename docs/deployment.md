@@ -34,10 +34,11 @@ npm start
 Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
 
 公网部署时，Caddy/Nginx 必须覆盖并转发 `X-Forwarded-For`、`X-Real-IP` 和
-`X-Forwarded-Proto`。只有确认请求只能来自该反向代理时，才在环境文件中设置
+`X-Forwarded-Host`、`X-Forwarded-Proto`。只有确认 Node 端口仅监听 loopback、请求只能来自
+该反向代理时，才在环境文件中设置
 `CORVINE_TRUST_PROXY=true`；直连 Node 时应用会忽略这些头。应用 middleware 会为响应添加
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，
-并仅在 HTTPS 请求上添加 HSTS。
+并仅在 HTTPS 请求上添加 HSTS；Caddy 样例也在 TLS 边界添加 HSTS 作为双层保护。
 
 生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
