@@ -26,6 +26,7 @@ async function createAuthApiFixture(): Promise<AuthApiFixture> {
     process.env.TURSO_DATABASE_URL = databaseUrl;
     process.env.CORVINE_ADMIN_EMAIL = 'admin@corvine.app';
     process.env.CORVINE_ADMIN_PASSWORD = 'correct horse battery staple';
+    process.env.CORVINE_TRUST_PROXY = 'true';
     delete process.env.TURSO_AUTH_TOKEN;
 
     const database = createContentDatabase({ url: databaseUrl });

@@ -41,6 +41,13 @@ export function isVariantPipelineImage(contentType: string): boolean {
   return supportedImageContentTypes.has(contentType.toLowerCase());
 }
 
+export async function readImageMetadata(
+  body: Uint8Array,
+  limits: MediaUploadLimits = getMediaUploadLimits(),
+): Promise<{ width?: number; height?: number }> {
+  return sharp(body, { limitInputPixels: limits.maxImagePixels }).metadata();
+}
+
 export function createSharpImageVariantProcessor(
   limits: MediaUploadLimits = getMediaUploadLimits(),
 ): ImageVariantProcessor {

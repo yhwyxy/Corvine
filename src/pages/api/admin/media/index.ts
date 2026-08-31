@@ -5,14 +5,16 @@ import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts'
 import { getContentDatabase } from '../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 import { getMediaService } from '../../../../lib/media/runtime.ts';
-import { isVariantPipelineImage } from '../../../../lib/media/image-variants.ts';
+import {
+  isVariantPipelineImage,
+  readImageMetadata,
+} from '../../../../lib/media/image-variants.ts';
 import {
   getMediaUploadLimits,
   validateImagePixelCount,
   validateUploadByteSize,
 } from '../../../../lib/media/upload-limits.ts';
 import type { MediaAsset } from '../../../../lib/media/types.ts';
-import sharp from 'sharp';
 
 export const GET: APIRoute = async ({ cookies }) => {
   const session = await requireAdminSession(cookies);
@@ -66,7 +68,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   if (isVariantPipelineImage(file.type)) {
     try {
-      const metadata = await sharp(body, { limitInputPixels: limits.maxImagePixels }).metadata();
+      const metadata = await readImageMetadata(body, limits);
       const imageSizeError = validateImagePixelCount(metadata.width, metadata.height, limits);
 
       if (imageSizeError) {
