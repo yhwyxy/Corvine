@@ -44,7 +44,20 @@ export const POST: APIRoute = async ({ clientAddress, cookies, request }) => {
     return unauthenticatedResponse();
   }
 
-  const form = await request.formData();
+  let form: FormData;
+
+  try {
+    form = await request.formData();
+  } catch (error) {
+    if (isRequestBodyLimitError(error)) {
+      return Response.json({ error: 'upload_too_large' }, {
+        status: 413,
+        headers: privateCacheHeaders(),
+      });
+    }
+
+    throw error;
+  }
   const file = form.get('file');
 
   if (!(file instanceof File)) {
@@ -142,4 +155,8 @@ function optionalInteger(value: FormDataEntryValue | null): number | undefined {
 
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function isRequestBodyLimitError(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('Body size limit exceeded:');
 }

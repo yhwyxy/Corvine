@@ -253,6 +253,26 @@ test('admin media API rejects an oversized file before creating metadata', async
   delete process.env.CORVINE_MAX_UPLOAD_BYTES;
 });
 
+test('admin media API converts adapter body limit failures to 413', async () => {
+  const fixture = await createMediaApiFixture();
+  resetContentDatabaseForTesting();
+  const route = await import('../../pages/api/admin/media/index.ts');
+  const request = new Request('http://localhost/api/admin/media', { method: 'POST' });
+  Object.defineProperty(request, 'formData', {
+    value: async () => {
+      throw new Error('Body size limit exceeded: received more than 12582912 bytes');
+    },
+  });
+
+  const response = await route.POST({
+    cookies: cookiesWithSession(fixture.token),
+    request,
+  } as never);
+
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { error: 'upload_too_large' });
+});
+
 test('admin media source API rejects unauthenticated source downloads', async () => {
   const sourceRoute = await import('../../pages/api/admin/media/[id]/source.ts');
 
