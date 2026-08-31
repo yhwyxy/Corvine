@@ -43,6 +43,9 @@ Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
 
+通过 `CORVINE_SITE_URL` 配置公网域名（用于 canonical URL、RSS 和 sitemap）；未配置时本地默认
+使用 `https://corvine.app`。
+
 配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 
 ## Vercel

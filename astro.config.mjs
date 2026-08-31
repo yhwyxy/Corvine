@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 // https://astro.build/config
 export default defineConfig({
-  site: 'https://corvine.app',
+  site: (process.env.CORVINE_SITE_URL ?? 'https://corvine.app').replace(/\/+$/, ''),
   output: 'server',
   adapter: node({
     mode: 'standalone'
