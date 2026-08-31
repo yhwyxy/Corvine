@@ -25,6 +25,7 @@ pnpm-debug.log*
 .aionrs/
 .codex/
 .worktrees/
+.worktree/
 
 # jetbrains setting folder
 .idea/
