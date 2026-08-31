@@ -40,7 +40,7 @@ async function createObservabilityFixture(): Promise<ObservabilityFixture> {
   const database = createContentDatabase({ url: databaseUrl });
   await migrateContentDatabase(database);
   const auth = createAdminAuth(database, {
-    now: () => new Date('2026-07-05T15:00:00.000Z'),
+    now: () => new Date('2099-01-01T00:00:00.000Z'),
   });
   await auth.bootstrapAdmin({
     email: 'admin@corvine.app',
@@ -159,7 +159,7 @@ test('admin jobs API returns running failed and lease diagnostics', async () => 
   const fixture = await createObservabilityFixture();
   await fixture.database.client.execute({
     sql: `UPDATE jobs
-      SET status = 'leased', lease_owner = 'worker-a', lease_expires_at = '2026-07-05T15:05:00.000Z'
+      SET status = 'leased', lease_owner = 'worker-a', lease_expires_at = '2099-01-01T00:05:00.000Z'
       WHERE id = 'job-1'`,
     args: [],
   });
@@ -185,7 +185,7 @@ test('admin jobs API returns running failed and lease diagnostics', async () => 
     leased: 1,
     failed: 1,
     retryable: 0,
-    oldestLeaseExpiresAt: '2026-07-05T15:05:00.000Z',
+    oldestLeaseExpiresAt: '2099-01-01T00:05:00.000Z',
   });
 });
 

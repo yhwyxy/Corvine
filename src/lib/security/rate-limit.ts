@@ -299,15 +299,27 @@ export function createRateLimitedResponse(result: RateLimitResult): Response {
   });
 }
 
-export function getClientRateLimitKey(request: Request, scope: string): string {
-  return `${scope}:${getClientAddress(request)}`;
+export function getClientRateLimitKey(
+  request: Request,
+  scope: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return `${scope}:${getClientAddress(request, env)}`;
 }
 
-export function getLoginRateLimitKey(request: Request, email: string): string {
-  return `${getClientRateLimitKey(request, 'admin-login')}:${email.toLowerCase()}`;
+export function getLoginRateLimitKey(
+  request: Request,
+  email: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return `${getClientRateLimitKey(request, 'admin-login', env)}:${email.toLowerCase()}`;
 }
 
-function getClientAddress(request: Request): string {
+function getClientAddress(request: Request, env: Record<string, string | undefined>): string {
+  if (env.CORVINE_TRUST_PROXY !== 'true') {
+    return 'direct';
+  }
+
   const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
 
   return (

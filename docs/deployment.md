@@ -20,9 +20,31 @@ npm run build
 npm run astro -- dev --background
 ```
 
+生产构建和启动：
+
+```bash
+npm ci
+npm run build
+npm start
+```
+
+仓库提供了 `deploy/systemd/corvine.service`、
+`deploy/systemd/corvine-worker.service` 和 `deploy/caddy/Caddyfile.example` 样例。
+生产部署时应让 Node 只监听 `127.0.0.1:4321`，由 Caddy/Nginx 负责 HTTPS 和公网入口；
+Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
+
+公网部署时，Caddy/Nginx 必须覆盖并转发 `X-Forwarded-For`、`X-Real-IP` 和
+`X-Forwarded-Proto`。只有确认请求只能来自该反向代理时，才在环境文件中设置
+`CORVINE_TRUST_PROXY=true`；直连 Node 时应用会忽略这些头。应用 middleware 会为响应添加
+`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，
+并仅在 HTTPS 请求上添加 HSTS。
+
 生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
+
+通过 `CORVINE_SITE_URL` 配置公网域名（用于 canonical URL、RSS 和 sitemap）；未配置时本地默认
+使用 `https://corvine.app`。
 
 配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 

@@ -1,0 +1,27 @@
+[Unit]
+Description=Corvine web application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=corvine
+Group=corvine
+WorkingDirectory=/opt/corvine
+EnvironmentFile=/etc/corvine/corvine.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4321
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/corvine/.data
+
+[Install]
+WantedBy=multi-user.target

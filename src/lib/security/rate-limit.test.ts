@@ -4,6 +4,7 @@ import {
   HttpSharedBackend,
   InMemoryRateLimiter,
   SharedRateLimiter,
+  getClientRateLimitKey,
 } from './rate-limit.ts';
 
 function createFakeKvFetch() {
@@ -84,4 +85,19 @@ test('shared rate limiter fails closed when backend writes fail', async () => {
 
   assert.equal(result.allowed, false);
   assert.equal(result.remaining, 0);
+});
+
+test('client address headers are ignored unless proxy trust is enabled', () => {
+  const request = new Request('https://corvine.example/api/admin/login', {
+    headers: {
+      'x-forwarded-for': '203.0.113.10',
+      'x-real-ip': '203.0.113.11',
+    },
+  });
+
+  assert.equal(getClientRateLimitKey(request, 'login', {}), 'login:direct');
+  assert.equal(
+    getClientRateLimitKey(request, 'login', { CORVINE_TRUST_PROXY: 'true' }),
+    'login:203.0.113.10',
+  );
 });

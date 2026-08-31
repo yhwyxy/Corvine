@@ -144,16 +144,14 @@ export function createAdminAuth(
     },
 
     async cleanupExpiredSessions(limit = 100): Promise<number> {
-      const expired = await database.db
-        .select({ id: schema.sessions.id })
-        .from(schema.sessions)
-        .where(lte(schema.sessions.expiresAt, now().toISOString()))
-        .limit(limit);
-
+      const expired = await database.db.query.sessions.findMany({
+        where: lte(schema.sessions.expiresAt, now().toISOString()),
+        columns: { id: true },
+        limit,
+      });
       for (const session of expired) {
         await database.db.delete(schema.sessions).where(eq(schema.sessions.id, session.id));
       }
-
       return expired.length;
     },
   };

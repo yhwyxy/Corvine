@@ -60,7 +60,7 @@ async function createTagsApiFixture(): Promise<TagsApiFixture> {
   await tags.upsertTag({ name: 'Draft Workflow', visibility: 'internal' });
 
   const auth = createAdminAuth(database, {
-    now: () => new Date('2026-07-05T10:30:00.000Z'),
+    now: () => new Date('2099-01-01T00:00:00.000Z'),
   });
   await auth.bootstrapAdmin({
     email: 'admin@corvine.app',

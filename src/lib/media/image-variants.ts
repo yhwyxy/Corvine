@@ -1,4 +1,6 @@
 import sharp from 'sharp';
+import type { MediaUploadLimits } from './upload-limits.ts';
+import { getMediaUploadLimits } from './upload-limits.ts';
 
 export interface ImageVariantDefinition {
   key: string;
@@ -39,10 +41,22 @@ export function isVariantPipelineImage(contentType: string): boolean {
   return supportedImageContentTypes.has(contentType.toLowerCase());
 }
 
-export function createSharpImageVariantProcessor(): ImageVariantProcessor {
+export async function readImageMetadata(
+  body: Uint8Array,
+  limits: MediaUploadLimits = getMediaUploadLimits(),
+): Promise<{ width?: number; height?: number }> {
+  return sharp(body, { limitInputPixels: limits.maxImagePixels }).metadata();
+}
+
+export function createSharpImageVariantProcessor(
+  limits: MediaUploadLimits = getMediaUploadLimits(),
+): ImageVariantProcessor {
   return {
     async createVariant(input: CreateImageVariantInput): Promise<CreatedImageVariant> {
-      const { data, info } = await sharp(input.body)
+      const { data, info } = await sharp(input.body, {
+        limitInputPixels: limits.maxImagePixels,
+      })
+        .timeout({ seconds: limits.processingTimeoutSeconds })
         .rotate()
         .resize({
           width: input.width,

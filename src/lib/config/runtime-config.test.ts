@@ -5,6 +5,7 @@ import {
   RuntimeConfigurationError,
   collectRuntimeConfigIssues,
   assertRuntimeConfig,
+  shouldAutoSeedContent,
 } from './runtime.ts';
 
 test('production runtime requires an explicit Turso database URL', () => {
@@ -83,4 +84,9 @@ test('runtime config reports structured media and admin bootstrap issues', () =>
       },
     ],
   );
+});
+
+test('production runtime never auto-seeds example content', () => {
+  assert.equal(shouldAutoSeedContent({ NODE_ENV: 'production' }), false);
+  assert.equal(shouldAutoSeedContent({ NODE_ENV: 'development' }), true);
 });

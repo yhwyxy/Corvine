@@ -16,3 +16,7 @@ export function setAdminSessionCookie(cookies: AstroCookies, login: AdminLogin):
 export function getAdminSessionToken(cookies: AstroCookies): string | undefined {
   return cookies.get(adminSessionCookieName)?.value;
 }
+
+export function clearAdminSessionCookie(cookies: AstroCookies): void {
+  cookies.delete(adminSessionCookieName, { path: '/' });
+}

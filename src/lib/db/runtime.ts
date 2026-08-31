@@ -1,4 +1,5 @@
 import { createContentRepository } from './content-repository.ts';
+import { shouldAutoSeedContent } from '../config/runtime.ts';
 import {
   createContentDatabase,
   migrateContentDatabase,
@@ -25,7 +26,7 @@ async function initializeContentDatabase(): Promise<ContentDatabase> {
   const database = createContentDatabase();
   await migrateContentDatabase(database);
 
-  if (await shouldSeedDatabase(database)) {
+  if (shouldAutoSeedContent() && await shouldSeedDatabase(database)) {
     await seedContentDatabase(database);
   }
 

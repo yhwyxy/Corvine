@@ -5,6 +5,15 @@ import { requireSameOriginRequest } from '../../../../lib/auth/request-guard.ts'
 import { getContentDatabase } from '../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../lib/http/cache.ts';
 import { getMediaService } from '../../../../lib/media/runtime.ts';
+import {
+  isVariantPipelineImage,
+  readImageMetadata,
+} from '../../../../lib/media/image-variants.ts';
+import {
+  getMediaUploadLimits,
+  validateImagePixelCount,
+  validateUploadByteSize,
+} from '../../../../lib/media/upload-limits.ts';
 import type { MediaAsset } from '../../../../lib/media/types.ts';
 
 export const GET: APIRoute = async ({ cookies }) => {
@@ -45,11 +54,42 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     });
   }
 
+  const limits = getMediaUploadLimits();
+  const byteSizeError = validateUploadByteSize(file.size, limits);
+
+  if (byteSizeError) {
+    return Response.json({ error: byteSizeError }, {
+      status: 413,
+      headers: privateCacheHeaders(),
+    });
+  }
+
+  const body = new Uint8Array(await file.arrayBuffer());
+
+  if (isVariantPipelineImage(file.type)) {
+    try {
+      const metadata = await readImageMetadata(body, limits);
+      const imageSizeError = validateImagePixelCount(metadata.width, metadata.height, limits);
+
+      if (imageSizeError) {
+        return Response.json({ error: imageSizeError }, {
+          status: 413,
+          headers: privateCacheHeaders(),
+        });
+      }
+    } catch {
+      return Response.json({ error: 'invalid_image' }, {
+        status: 400,
+        headers: privateCacheHeaders(),
+      });
+    }
+  }
+
   const service = await getMediaService();
   const asset = await service.createSourceAsset({
     filename: file.name,
     contentType: file.type || 'application/octet-stream',
-    body: new Uint8Array(await file.arrayBuffer()),
+    body,
     altText: optionalText(form.get('altText')),
     width: optionalInteger(form.get('width')),
     height: optionalInteger(form.get('height')),
