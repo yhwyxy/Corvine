@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { MediaStorage, PutMediaObjectInput } from './storage.ts';
 
@@ -10,6 +10,12 @@ export function createLocalMediaStorage(options: LocalMediaStorageOptions): Medi
   const root = resolve(options.root);
 
   return {
+    async checkHealth(): Promise<void> {
+      await mkdir(root, { recursive: true });
+      const probe = await mkdtemp(`${root}${sep}.corvine-health-`);
+      await rm(probe, { recursive: true, force: true });
+    },
+
     async putObject(input: PutMediaObjectInput): Promise<void> {
       const path = resolveObjectPath(root, input.key);
       await mkdir(dirname(path), { recursive: true });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalMediaStorage } from './local-storage.ts';
@@ -45,3 +45,27 @@ test('local media storage rejects object keys outside the configured root', asyn
   }
 });
 
+test('local media storage health check verifies the configured root is usable', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'corvine-media-health-'));
+  const root = join(parent, 'media');
+  const storage = createLocalMediaStorage({ root });
+
+  try {
+    await storage.checkHealth();
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});
+
+test('local media storage health check rejects a root that is a file', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'corvine-media-health-'));
+  const root = join(parent, 'not-a-directory');
+  await writeFile(root, 'occupied');
+  const storage = createLocalMediaStorage({ root });
+
+  try {
+    await assert.rejects(() => storage.checkHealth());
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});

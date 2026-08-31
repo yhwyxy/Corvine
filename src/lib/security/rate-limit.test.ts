@@ -95,9 +95,14 @@ test('client address headers are ignored unless proxy trust is enabled', () => {
     },
   });
 
-  assert.equal(getClientRateLimitKey(request, 'login', {}), 'login:direct');
+  assert.equal(getClientRateLimitKey(request, 'login', '127.0.0.1', {}), 'login:127.0.0.1');
   assert.equal(
-    getClientRateLimitKey(request, 'login', { CORVINE_TRUST_PROXY: 'true' }),
+    getClientRateLimitKey(
+      request,
+      'login',
+      '127.0.0.1',
+      { CORVINE_TRUST_PROXY: 'true' },
+    ),
     'login:203.0.113.10',
   );
 });

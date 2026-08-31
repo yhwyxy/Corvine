@@ -27,7 +27,7 @@ interface WritingProviderConfig {
   providerName: string;
 }
 
-export const POST: APIRoute = async ({ cookies, request }) => {
+export const POST: APIRoute = async ({ clientAddress, cookies, request }) => {
   const forbidden = requireSameOriginRequest(request);
 
   if (forbidden) {
@@ -92,6 +92,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       usageService,
       auditLogs,
       request,
+      clientAddress,
       session,
     });
   }
@@ -113,7 +114,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     actorId: session.user.id,
     actorEmail: session.user.email,
     metadata,
-    ...getAuditRequestContext(request),
+    ...getAuditRequestContext(request, clientAddress),
   });
 
   return Response.json({
@@ -178,6 +179,7 @@ function streamWritingResponse({
   usageService,
   auditLogs,
   request,
+  clientAddress,
   session,
 }: {
   provider: AiProvider;
@@ -187,6 +189,7 @@ function streamWritingResponse({
   usageService: ReturnType<typeof createAiUsageService>;
   auditLogs: ReturnType<typeof createAuditLogService>;
   request: Request;
+  clientAddress?: string;
   session: NonNullable<Awaited<ReturnType<typeof requireAdminSession>>>;
 }) {
   const encoder = new TextEncoder();
@@ -228,7 +231,7 @@ function streamWritingResponse({
           actorId: session.user.id,
           actorEmail: session.user.email,
           metadata: streamedMetadata,
-          ...getAuditRequestContext(request),
+          ...getAuditRequestContext(request, clientAddress),
         });
         controller.close();
       } catch (error) {

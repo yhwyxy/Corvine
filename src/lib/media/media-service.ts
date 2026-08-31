@@ -139,30 +139,41 @@ export function createMediaService(
         updatedAt: timestamp,
       };
 
-      await storage.putObject({
-        key: sourceObjectKey,
-        body: input.body,
-        contentType: input.contentType,
-      });
-      await database.db.insert(schema.mediaAssets).values(row);
+      const storedObjectKeys: string[] = [];
+      let assetInserted = false;
 
-      if (imageVariantProcessor && isVariantPipelineImage(input.contentType)) {
-        for (const definition of imageVariantDefinitions) {
-          const processed = await imageVariantProcessor.createVariant({
-            body: input.body,
-            width: definition.width,
-            sourceContentType: input.contentType,
-          });
+      try {
+        await storage.putObject({
+          key: sourceObjectKey,
+          body: input.body,
+          contentType: input.contentType,
+        });
+        storedObjectKeys.push(sourceObjectKey);
+        await database.db.insert(schema.mediaAssets).values(row);
+        assetInserted = true;
 
-          await createStoredVariant({
-            asset: row,
-            variantKey: definition.key,
-            body: processed.body,
-            contentType: processed.contentType,
-            width: processed.width,
-            height: processed.height,
-          });
+        if (imageVariantProcessor && isVariantPipelineImage(input.contentType)) {
+          for (const definition of imageVariantDefinitions) {
+            const processed = await imageVariantProcessor.createVariant({
+              body: input.body,
+              width: definition.width,
+              sourceContentType: input.contentType,
+            });
+
+            await createStoredVariant({
+              asset: row,
+              variantKey: definition.key,
+              body: processed.body,
+              contentType: processed.contentType,
+              width: processed.width,
+              height: processed.height,
+              storedObjectKeys,
+            });
+          }
         }
+      } catch (error) {
+        await rollbackCreatedMedia(row.id, assetInserted, storedObjectKeys);
+        throw error;
       }
 
       return mediaAssetFromRow({
@@ -256,6 +267,7 @@ export function createMediaService(
     width?: number | null;
     height?: number | null;
     isPublic?: boolean;
+    storedObjectKeys?: string[];
   }): Promise<MediaVariant> {
     const objectKey = createPublicVariantObjectKey({
       assetId: input.asset.id,
@@ -280,6 +292,7 @@ export function createMediaService(
       body: input.body,
       contentType: input.contentType,
     });
+    input.storedObjectKeys?.push(objectKey);
     await database.db.insert(schema.mediaVariants).values(row);
 
     return mediaVariantFromRow({
@@ -288,6 +301,27 @@ export function createMediaService(
       height: row.height ?? null,
       isPublic: row.isPublic ?? false,
     });
+  }
+
+  async function rollbackCreatedMedia(
+    assetId: string,
+    assetInserted: boolean,
+    storedObjectKeys: string[],
+  ): Promise<void> {
+    if (assetInserted) {
+      await Promise.allSettled([
+        database.db.delete(schema.mediaVariants).where(eq(schema.mediaVariants.assetId, assetId)),
+      ]);
+      await Promise.allSettled([
+        database.db.delete(schema.mediaAssets).where(eq(schema.mediaAssets.id, assetId)),
+      ]);
+    }
+
+    if (storage.deleteObject) {
+      await Promise.allSettled(
+        storedObjectKeys.reverse().map((key) => storage.deleteObject!(key)),
+      );
+    }
   }
 }
 

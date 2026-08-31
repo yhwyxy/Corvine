@@ -1,4 +1,5 @@
 import { privateCacheHeaders } from '../http/cache.ts';
+import { resolveClientAddress } from './client-address.ts';
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -302,30 +303,17 @@ export function createRateLimitedResponse(result: RateLimitResult): Response {
 export function getClientRateLimitKey(
   request: Request,
   scope: string,
+  directAddress?: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return `${scope}:${getClientAddress(request, env)}`;
+  return `${scope}:${resolveClientAddress(request, directAddress, env) ?? 'unknown'}`;
 }
 
 export function getLoginRateLimitKey(
   request: Request,
   email: string,
+  directAddress?: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return `${getClientRateLimitKey(request, 'admin-login', env)}:${email.toLowerCase()}`;
-}
-
-function getClientAddress(request: Request, env: Record<string, string | undefined>): string {
-  if (env.CORVINE_TRUST_PROXY !== 'true') {
-    return 'direct';
-  }
-
-  const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-
-  return (
-    forwardedFor ||
-    request.headers.get('cf-connecting-ip') ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
-  );
+  return `${getClientRateLimitKey(request, 'admin-login', directAddress, env)}:${email.toLowerCase()}`;
 }

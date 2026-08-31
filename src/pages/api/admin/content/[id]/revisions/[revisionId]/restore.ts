@@ -7,7 +7,7 @@ import { canEditContent } from '../../../../../../../lib/content/policy.ts';
 import { getContentDatabase } from '../../../../../../../lib/db/runtime.ts';
 import { privateCacheHeaders } from '../../../../../../../lib/http/cache.ts';
 
-export const POST: APIRoute = async ({ cookies, params, request }) => {
+export const POST: APIRoute = async ({ clientAddress, cookies, params, request }) => {
   const session = await requireAdminSession(cookies);
 
   if (!session) {
@@ -55,7 +55,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
         revisionId: params.revisionId,
         snapshotRevisionId: snapshot?.id,
       },
-      ...getAuditRequestContext(request),
+      ...getAuditRequestContext(request, clientAddress),
     });
 
     return Response.json({ content }, {

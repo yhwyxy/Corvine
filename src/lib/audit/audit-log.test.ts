@@ -7,8 +7,24 @@ import {
 import {
   createAuditLogService,
   exportAuditLogs,
+  getAuditRequestContext,
   sanitizeAuditMetadata,
 } from './audit-log.ts';
+
+test('audit request context ignores untrusted forwarded addresses', () => {
+  const request = new Request('https://corvine.example.test', {
+    headers: { 'x-forwarded-for': '203.0.113.10', 'user-agent': 'test-agent' },
+  });
+
+  assert.deepEqual(getAuditRequestContext(request, '127.0.0.1', {}), {
+    ipAddress: '127.0.0.1',
+    userAgent: 'test-agent',
+  });
+  assert.deepEqual(
+    getAuditRequestContext(request, '127.0.0.1', { CORVINE_TRUST_PROXY: 'true' }),
+    { ipAddress: '203.0.113.10', userAgent: 'test-agent' },
+  );
+});
 
 test('audit log service records structured admin events', async () => {
   const database = createContentDatabase({ url: 'file::memory:' });

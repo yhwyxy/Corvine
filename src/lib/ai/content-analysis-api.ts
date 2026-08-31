@@ -74,6 +74,7 @@ export async function enqueueContentAnalysisGeneration(input: {
   kind: ContentAnalysisKind;
   session: AdminSessionForContentAnalysis;
   request: Request;
+  clientAddress?: string;
 }) {
   const service = createContentAnalysisService(input.database);
   const sourceHash = service.computeSourceHash(input.content);
@@ -100,7 +101,7 @@ export async function enqueueContentAnalysisGeneration(input: {
       jobId: job.id,
       sourceHash,
     },
-    ...getAuditRequestContext(input.request),
+    ...getAuditRequestContext(input.request, input.clientAddress),
   });
 
   return {

@@ -19,6 +19,8 @@ class CleanupMediaStorage implements MediaStorage {
   readonly deletedKeys: string[] = [];
   readonly objects = new Map<string, Uint8Array>();
 
+  async checkHealth(): Promise<void> {}
+
   async putObject(input: {
     key: string;
     body: Uint8Array;

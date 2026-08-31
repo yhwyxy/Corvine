@@ -23,10 +23,17 @@ npm run astro -- dev --background
 生产构建和启动：
 
 ```bash
+set -a
+. /etc/corvine/corvine.env
+set +a
 npm ci
 npm run build
 npm start
 ```
+
+必须在构建前加载与 systemd 相同的环境文件。`CORVINE_SITE_URL` 会编译进服务端产物，确保
+canonical URL、RSS 和 sitemap 使用同一来源；修改域名或 `CORVINE_MAX_REQUEST_BODY_BYTES`
+后需要重新执行构建，再重启 Web 与 worker 服务。
 
 仓库提供了 `deploy/systemd/corvine.service`、
 `deploy/systemd/corvine-worker.service` 和 `deploy/caddy/Caddyfile.example` 样例。
@@ -34,17 +41,23 @@ npm start
 Web 与 worker 使用独立 systemd 服务并启用失败自动重启。
 
 公网部署时，Caddy/Nginx 必须覆盖并转发 `X-Forwarded-For`、`X-Real-IP` 和
-`X-Forwarded-Proto`。只有确认请求只能来自该反向代理时，才在环境文件中设置
+`X-Forwarded-Host`、`X-Forwarded-Proto`。只有确认 Node 端口仅监听 loopback、请求只能来自
+该反向代理时，才在环境文件中设置
 `CORVINE_TRUST_PROXY=true`；直连 Node 时应用会忽略这些头。应用 middleware 会为响应添加
 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`，
-并仅在 HTTPS 请求上添加 HSTS。
+并仅在 HTTPS 请求上添加 HSTS；Caddy 样例也在 TLS 边界添加 HSTS 作为双层保护。
+
+Caddy 样例会在 12 MB 处拒绝请求体，Astro Node adapter 通过构建期变量
+`CORVINE_MAX_REQUEST_BODY_BYTES` 使用相同的 12 MiB 默认上限。业务层的
+`CORVINE_MAX_UPLOAD_BYTES` 默认 10 MiB，必须小于请求体上限，以保留 multipart 元数据开销。
+修改请求体上限后必须重新构建应用。
 
 生产运行时通过 `NODE_ENV=production`、`PROD=true` 或 `CORVINE_RUNTIME_ENV=production`
 识别。生产模式会在数据库入口校验 `TURSO_DATABASE_URL` 是否显式配置；本地模式仍允许
 使用默认 `file:./.data/corvine.sqlite`，避免开发环境误报。
 
 通过 `CORVINE_SITE_URL` 配置公网域名（用于 canonical URL、RSS 和 sitemap）；未配置时本地默认
-使用 `https://corvine.app`。
+使用 `https://corvine.app`。运行时修改该变量不会改变已有构建中的公开 URL，必须重新构建。
 
 配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 

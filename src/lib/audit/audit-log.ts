@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lte, or } from 'drizzle-orm';
 import type { ContentDatabase } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
+import { resolveClientAddress } from '../security/client-address.ts';
 
 export type AuditOutcome = 'success' | 'failure';
 
@@ -216,13 +217,17 @@ function csvCell(value: string): string {
   return `"${value.replaceAll('"', '""')}"`;
 }
 
-export function getAuditRequestContext(request: Request | undefined): AuditRequestContext {
+export function getAuditRequestContext(
+  request: Request | undefined,
+  directAddress?: string,
+  env: Record<string, string | undefined> = process.env,
+): AuditRequestContext {
   if (!request) {
     return {};
   }
 
   return {
-    ipAddress: getClientAddress(request),
+    ipAddress: resolveClientAddress(request, directAddress, env),
     userAgent: request.headers.get('user-agent') ?? undefined,
   };
 }
@@ -241,15 +246,6 @@ function auditLogFromRow(row: typeof schema.auditLogs.$inferSelect): AuditLog {
     metadata: parseMetadata(row.metadataJson),
     createdAt: row.createdAt,
   };
-}
-
-function getClientAddress(request: Request): string | undefined {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('cf-connecting-ip') ||
-    request.headers.get('x-real-ip') ||
-    undefined
-  );
 }
 
 function parseMetadata(value: string): Record<string, unknown> {

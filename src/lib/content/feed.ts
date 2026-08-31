@@ -1,8 +1,20 @@
 import { getPublicPath } from './policy.ts';
 import type { ContentItem } from './types.ts';
 
+declare const __CORVINE_SITE_URL__: string;
+
 export function getSiteUrl(): string {
-  return (process.env.CORVINE_SITE_URL ?? 'https://corvine.app').replace(/\/+$/, '');
+  const compiledSiteUrl = typeof __CORVINE_SITE_URL__ === 'string'
+    ? __CORVINE_SITE_URL__
+    : undefined;
+  return resolveCompiledSiteUrl(compiledSiteUrl, process.env);
+}
+
+export function resolveCompiledSiteUrl(
+  compiledSiteUrl: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return compiledSiteUrl ?? (env.CORVINE_SITE_URL ?? 'https://corvine.app').replace(/\/+$/, '');
 }
 
 export function absoluteContentUrl(content: ContentItem, siteUrl = getSiteUrl()): string {
@@ -59,4 +71,3 @@ export function createSitemapXml(content: ContentItem[], siteUrl = getSiteUrl())
     '</urlset>',
   ].join('');
 }
-

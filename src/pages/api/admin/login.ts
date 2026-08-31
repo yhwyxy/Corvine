@@ -10,7 +10,7 @@ import {
   getLoginRateLimitKey,
 } from '../../../lib/security/rate-limit.ts';
 
-export const POST: APIRoute = async ({ cookies, request }) => {
+export const POST: APIRoute = async ({ clientAddress, cookies, request }) => {
   const forbidden = requireSameOriginRequest(request);
 
   if (forbidden) {
@@ -23,7 +23,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return Response.json({ error: 'Email and password are required' }, { status: 400 });
   }
 
-  const rateLimitKey = getLoginRateLimitKey(request, email);
+  const rateLimitKey = getLoginRateLimitKey(request, email, clientAddress);
   const rateLimit = await adminLoginFailureLimiter.check(rateLimitKey);
 
   if (!rateLimit.allowed) {
@@ -48,7 +48,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       actorEmail: email.toLowerCase(),
       entityType: 'user',
       metadata: { reason: 'invalid_credentials' },
-      ...getAuditRequestContext(request),
+      ...getAuditRequestContext(request, clientAddress),
     });
 
     return Response.json({ error: 'Invalid credentials' }, { status: 401 });
@@ -61,7 +61,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     actorEmail: email.toLowerCase(),
     entityType: 'user',
     metadata: {},
-    ...getAuditRequestContext(request),
+    ...getAuditRequestContext(request, clientAddress),
   });
   setAdminSessionCookie(cookies, login);
 

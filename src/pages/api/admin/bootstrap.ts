@@ -8,14 +8,16 @@ import {
   getClientRateLimitKey,
 } from '../../../lib/security/rate-limit.ts';
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ clientAddress, request }) => {
   const forbidden = requireSameOriginRequest(request);
 
   if (forbidden) {
     return forbidden;
   }
 
-  const rateLimit = await adminBootstrapLimiter.consume(getClientRateLimitKey(request, 'admin-bootstrap'));
+  const rateLimit = await adminBootstrapLimiter.consume(
+    getClientRateLimitKey(request, 'admin-bootstrap', clientAddress),
+  );
 
   if (!rateLimit.allowed) {
     return createRateLimitedResponse(rateLimit);

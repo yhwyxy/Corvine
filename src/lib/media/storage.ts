@@ -8,4 +8,5 @@ export interface MediaStorage {
   putObject(input: PutMediaObjectInput): Promise<void>;
   getObject(key: string): Promise<Uint8Array>;
   deleteObject?(key: string): Promise<void>;
+  checkHealth(): Promise<void>;
 }
