@@ -31,6 +31,10 @@ class FakeMediaStorage implements MediaStorage {
 
     return object;
   }
+
+  async deleteObject(key: string): Promise<void> {
+    this.objects.delete(key);
+  }
 }
 
 class FakeImageVariantProcessor {
@@ -199,6 +203,69 @@ test('media service generates private image variants when an image processor is 
       },
     ],
   );
+});
+
+test('media service rolls back source and partial variants when processing fails', async () => {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+  const storage = new FakeMediaStorage();
+  let processed = 0;
+  let id = 0;
+  const service = createMediaService(database, storage, {
+    createId: (prefix) => `${prefix}-${++id}`,
+    imageVariantProcessor: {
+      async createVariant(input) {
+        processed += 1;
+        if (processed === 2) {
+          throw new Error('processor failed');
+        }
+        return {
+          body: new TextEncoder().encode('variant'),
+          contentType: 'image/webp',
+          width: input.width,
+          height: input.width,
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.createSourceAsset({
+      filename: 'broken.png',
+      contentType: 'image/png',
+      body: new TextEncoder().encode('broken image'),
+    }),
+    /processor failed/,
+  );
+
+  assert.deepEqual(await database.db.select().from(schema.mediaAssets), []);
+  assert.deepEqual(await database.db.select().from(schema.mediaVariants), []);
+  assert.deepEqual([...storage.objects.keys()], []);
+});
+
+test('media service removes a new object when asset insertion fails', async () => {
+  const database = createContentDatabase({ url: 'file::memory:' });
+  await migrateContentDatabase(database);
+  const storage = new FakeMediaStorage();
+  const service = createMediaService(database, storage, {
+    createId: () => 'fixed-id',
+  });
+  const existing = await service.createSourceAsset({
+    filename: 'existing.txt',
+    contentType: 'text/plain',
+    body: new TextEncoder().encode('existing'),
+  });
+
+  await assert.rejects(service.createSourceAsset({
+    filename: 'conflict.txt',
+    contentType: 'text/plain',
+    body: new TextEncoder().encode('different'),
+  }));
+
+  const assets = await database.db.select().from(schema.mediaAssets);
+  assert.equal(assets.length, 1);
+  assert.equal(assets[0]?.id, existing.id);
+  assert.deepEqual([...storage.objects.keys()], [existing.sourceObjectKey]);
 });
 
 test('media service keeps generated image variants private until publish', async () => {
