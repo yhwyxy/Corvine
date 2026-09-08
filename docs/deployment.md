@@ -61,6 +61,68 @@ Caddy 样例会在 12 MB 处拒绝请求体，Astro Node adapter 通过构建期
 
 配置校验会返回结构化 issue，覆盖数据库、管理员 bootstrap 以及 S3/R2 媒体存储变量。
 
+## Docker Compose
+
+仓库根目录的 `compose.yaml` 使用同一套 Caddy、Web 和 worker 拓扑支持本地体验与单机生产部署。
+要求 Docker Engine 24+ 和 Docker Compose v2.20+。Web 只暴露在 Compose 内部网络，所有公网
+请求都经过 Caddy，因此容器内固定启用 `CORVINE_TRUST_PROXY=true`。
+
+本地零外部依赖启动：
+
+```bash
+docker compose up -d --build
+```
+
+默认入口是 `http://localhost:8080`。SQLite 数据库和本地媒体文件保存在 `corvine-data` named
+volume 中，容器重新创建不会丢失。查看服务状态、日志和健康接口：
+
+```bash
+docker compose ps
+docker compose logs -f web worker caddy
+curl --fail http://localhost:8080/health/live
+curl --fail http://localhost:8080/health/ready
+```
+
+生产部署先复制并编辑环境文件，至少替换域名；如需首次创建管理员，同时临时填写邮箱和长随机密码：
+
+```bash
+cp deploy/docker/corvine.env.example deploy/docker/corvine.env
+docker compose --env-file deploy/docker/corvine.env config --quiet
+docker compose --env-file deploy/docker/corvine.env up -d --build
+```
+
+`CORVINE_CADDY_ADDRESS` 使用真实域名时，Caddy 会在宿主机 80/443 端口处理 HTTPS。首次管理员
+bootstrap 完成后，从 `deploy/docker/corvine.env` 删除 `CORVINE_ADMIN_EMAIL` 和
+`CORVINE_ADMIN_PASSWORD`，再运行以下命令重新创建服务：
+
+```bash
+docker compose --env-file deploy/docker/corvine.env up -d --force-recreate web worker
+```
+
+升级代码或依赖后重新构建并启动：
+
+```bash
+docker compose --env-file deploy/docker/corvine.env up -d --build
+```
+
+`CORVINE_SITE_URL` 和 `CORVINE_MAX_REQUEST_BODY_BYTES` 会写入构建产物。修改域名或请求体上限时
+必须带同一环境文件重新构建镜像；`CORVINE_PROXY_MAX_REQUEST_BODY_SIZE` 应与应用请求体上限保持
+一致，并大于 `CORVINE_MAX_UPLOAD_BYTES`。
+
+停止服务不会删除数据：
+
+```bash
+docker compose down
+```
+
+不要在生产环境运行 `docker compose down -v`；该命令会删除 SQLite、媒体和 Caddy 证书所在的
+named volume。部署升级前仍应通过后台导出 JSON/Markdown backup，并单独备份媒体对象或
+`corvine-data` volume。
+
+单机 Compose 默认使用 `file:/app/.data/corvine.sqlite` 和 `/app/.data/media`。需要无状态容器或
+横向扩容时，通过同一环境文件切换到 Turso、S3/R2 和 shared backend；不要让多个主机共享本地
+SQLite volume。
+
 ## Vercel
 
 Vercel 部署建议：

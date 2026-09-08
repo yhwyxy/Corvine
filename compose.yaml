@@ -1,0 +1,126 @@
+name: corvine
+
+x-corvine-build: &corvine-build
+  context: .
+  dockerfile: Dockerfile
+  args:
+    CORVINE_SITE_URL: ${CORVINE_SITE_URL:-http://localhost:8080}
+    CORVINE_MAX_REQUEST_BODY_BYTES: ${CORVINE_MAX_REQUEST_BODY_BYTES:-12582912}
+
+x-corvine-environment: &corvine-environment
+  NODE_ENV: production
+  CORVINE_RUNTIME_ENV: production
+  CORVINE_SITE_URL: ${CORVINE_SITE_URL:-http://localhost:8080}
+  CORVINE_TRUST_PROXY: "true"
+  TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-file:/app/.data/corvine.sqlite}
+  TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-}
+  CORVINE_MEDIA_STORAGE: ${CORVINE_MEDIA_STORAGE:-local}
+  CORVINE_MEDIA_ROOT: ${CORVINE_MEDIA_ROOT:-/app/.data/media}
+  CORVINE_S3_ENDPOINT: ${CORVINE_S3_ENDPOINT:-}
+  CORVINE_S3_BUCKET: ${CORVINE_S3_BUCKET:-}
+  CORVINE_S3_REGION: ${CORVINE_S3_REGION:-auto}
+  CORVINE_S3_ACCESS_KEY_ID: ${CORVINE_S3_ACCESS_KEY_ID:-}
+  CORVINE_S3_SECRET_ACCESS_KEY: ${CORVINE_S3_SECRET_ACCESS_KEY:-}
+  MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-}
+  CORVINE_ADMIN_EMAIL: ${CORVINE_ADMIN_EMAIL:-}
+  CORVINE_ADMIN_PASSWORD: ${CORVINE_ADMIN_PASSWORD:-}
+  CORVINE_MAX_REQUEST_BODY_BYTES: ${CORVINE_MAX_REQUEST_BODY_BYTES:-12582912}
+  CORVINE_MAX_UPLOAD_BYTES: ${CORVINE_MAX_UPLOAD_BYTES:-10485760}
+  CORVINE_MAX_IMAGE_PIXELS: ${CORVINE_MAX_IMAGE_PIXELS:-40000000}
+  CORVINE_IMAGE_PROCESSING_TIMEOUT_SECONDS: ${CORVINE_IMAGE_PROCESSING_TIMEOUT_SECONDS:-15}
+  CORVINE_WORKER_LEASE_SECONDS: ${CORVINE_WORKER_LEASE_SECONDS:-30}
+  CORVINE_WORKER_RETRY_DELAY_SECONDS: ${CORVINE_WORKER_RETRY_DELAY_SECONDS:-60}
+  CORVINE_CDN_PURGE_PROVIDER: ${CORVINE_CDN_PURGE_PROVIDER:-}
+  CORVINE_CDN_PURGE_URL: ${CORVINE_CDN_PURGE_URL:-}
+  CORVINE_CDN_PURGE_TOKEN: ${CORVINE_CDN_PURGE_TOKEN:-}
+  CORVINE_CDN_PURGE_TIMEOUT_MS: ${CORVINE_CDN_PURGE_TIMEOUT_MS:-5000}
+  CORVINE_SHARED_BACKEND: ${CORVINE_SHARED_BACKEND:-}
+  CORVINE_SHARED_BACKEND_URL: ${CORVINE_SHARED_BACKEND_URL:-}
+  CORVINE_SHARED_BACKEND_TOKEN: ${CORVINE_SHARED_BACKEND_TOKEN:-}
+  CORVINE_RUM_ENABLED: ${CORVINE_RUM_ENABLED:-false}
+  CORVINE_AI_DAILY_TOKEN_BUDGET: ${CORVINE_AI_DAILY_TOKEN_BUDGET:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+
+services:
+  web:
+    image: ${CORVINE_IMAGE:-corvine:local}
+    build: *corvine-build
+    environment:
+      <<: *corvine-environment
+      HOST: 0.0.0.0
+      PORT: 4321
+    expose:
+      - "4321"
+    volumes:
+      - corvine-data:/app/.data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4321/health/ready').then(response => process.exit(response.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  worker:
+    image: ${CORVINE_IMAGE:-corvine:local}
+    command: npm run worker
+    environment:
+      <<: *corvine-environment
+      CORVINE_WORKER_ID: ${CORVINE_WORKER_ID:-corvine-worker}
+    depends_on:
+      web:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - corvine-data:/app/.data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      CORVINE_CADDY_ADDRESS: ${CORVINE_CADDY_ADDRESS:-http://localhost}
+      CORVINE_PROXY_MAX_REQUEST_BODY_SIZE: ${CORVINE_PROXY_MAX_REQUEST_BODY_SIZE:-12MB}
+    depends_on:
+      web:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "${CORVINE_HTTP_PORT:-8080}:80"
+      - "${CORVINE_HTTPS_PORT:-8443}:443"
+      - "${CORVINE_HTTPS_PORT:-8443}:443/udp"
+    volumes:
+      - ./deploy/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  corvine-data:
+  caddy-data:
+  caddy-config:

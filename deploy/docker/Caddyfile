@@ -1,0 +1,11 @@
+{$CORVINE_CADDY_ADDRESS:http://localhost} {
+	encode gzip zstd
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	request_body {
+		max_size {$CORVINE_PROXY_MAX_REQUEST_BODY_SIZE:12MB}
+	}
+
+	reverse_proxy web:4321 {
+		header_up X-Real-IP {remote_host}
+	}
+}

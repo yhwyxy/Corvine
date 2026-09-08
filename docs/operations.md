@@ -17,6 +17,25 @@ npm run performance:budget
 
 生产运行时必须显式配置 `TURSO_DATABASE_URL`。本地开发仍允许默认 `file:./.data/corvine.sqlite`，避免误报。只读诊断入口为 `GET /api/admin/diagnostics`，需要 admin session，响应使用 `Cache-Control: private, no-store`。
 
+## Docker Compose operations
+
+Docker Compose 单机部署运行 `caddy`、`web` 和 `worker`，其中 Web 与 worker 共享 `corvine-data`
+named volume。日常检查命令：
+
+```bash
+docker compose --env-file deploy/docker/corvine.env ps
+docker compose --env-file deploy/docker/corvine.env logs -f web worker caddy
+curl --fail https://corvine.example.com/health/live
+curl --fail https://corvine.example.com/health/ready
+```
+
+发布新版本时使用同一环境文件执行 `docker compose --env-file deploy/docker/corvine.env up -d --build`。
+域名和请求体上限属于构建期配置，变化后不能只重启容器。停止服务使用 `docker compose down` 并保留
+named volume；不要在生产环境使用会删除数据卷的 `docker compose down -v`。
+
+SQLite 和本地媒体模式只适用于单机单 Web 实例。多主机部署必须改用 Turso、S3/R2 和 shared
+backend。备份仍以后台 JSON/Markdown 导出和媒体对象副本为准；named volume 快照只能作为额外保护。
+
 ## Cloudflare compatibility smoke check
 
 Cloudflare/edge 相邻部署前运行：
